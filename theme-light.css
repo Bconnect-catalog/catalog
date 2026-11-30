@@ -333,3 +333,6 @@ body:has(#orderBar.visible) #updateDateBadge{display:none!important}
 .card .cat-tag{color:#1E40AF!important}
 .spec-btn.spec-btn-active,.spec-btn.spec-btn-pulse{color:#733F09!important}
 .ai-alt-chip,.global-search-ai .ai-ico{color:#0C585A!important}
+
+/* 29/11/26: המספר בשורת הבונוס — לבן בולד על הירוק הכהה (הכלל הכללי של #90ee90 הפך אותו לירוק כהה ונבלע) */
+.bonus-panel .bonus-ratio-num{color:#fff!important;font-weight:800!important}
