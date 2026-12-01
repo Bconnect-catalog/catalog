@@ -7920,7 +7920,7 @@ function renderCards() {
   const _aoHide = {};
   BRANDS.forEach(function(b){ if (isBrandBlockedForCurrentUser(b.id) && (b.agentOnly || b.onlyUsers)) _aoHide[b.id] = 1; });
   let products = PRODUCTS.filter(p => {
-    if (_aoHide[_brandLabelToId[p.brand_label]]) return false;
+    if (_aoHide[_brandLabelToId[p.brand_label]] && !(currentBrand === 'clearance' && _aoClearanceOpen(p))) return false;
     const stockNum = (p.incoming_qty > 0) ? p.incoming_qty : getStockNum(p.stock);
     if (currentFilter === 'inStock' && stockNum === 0 && !p.coming_soon) return false;
     if (currentFilter === 'high' && getStockNum(p.stock) <= 200) return false;
@@ -16274,7 +16274,10 @@ function globalSearch(q) {
   }
 
   // מותג בבדיקה (onlyUsers, למשל NewTec) — לא מופיע בחיפוש למי שאינו ברשימה
-  hits = hits.filter(e => { const b = BRANDS.find(x => x.id === e.brandId); return !(b && (b.onlyUsers || b.agentOnly) && isBrandBlockedForCurrentUser(e.brandId)); });
+  // פריט חיסול של מותג שנפתח לחיסול (AO_CLEARANCE_OPEN) — נמצא, ומפנה לטאב מכירת חיסול
+  hits = hits.map(e => { const b = BRANDS.find(x => x.id === e.brandId);
+    if (!(b && (b.onlyUsers || b.agentOnly) && isBrandBlockedForCurrentUser(e.brandId))) return e;
+    return (!b.onlyUsers && _aoClearanceOpen(e.p)) ? {p: e.p, brandId: 'clearance'} : null; }).filter(Boolean);
   // מקבצים את כל העותקים של אותו ברקוד יחד, הזול לסוחר קודם
   const groups = {};
   hits.forEach(e => { (groups[e.p.barcode] = groups[e.p.barcode] || []).push(e); });
@@ -19987,8 +19990,18 @@ function _flashLocate(el) {
   clearTimeout(el._locateT);
   el._locateT = setTimeout(function(){ el.classList.remove('card-locate'); }, 3000);
 }
+/* 01/12/26 (מרקו, אפשרות 1): פריטי החיסול של Jabra גלויים לסוחרים בטאב מכירת חיסול ובחיפוש;
+   שאר המותג נשאר לסוכנים בלבד. מותג נוסף = להוסיף כאן. */
+var AO_CLEARANCE_OPEN = {jabra: 1};
+function _aoClearanceOpen(p) {
+  if (!p || !(typeof p.clearance_price === 'number' && p.clearance_price > 0)) return false;
+  if (p.clearance_end && new Date() > new Date(p.clearance_end + 'T23:59:59')) return false;
+  var lbl = String(p.brand_label || '').toLowerCase();
+  return !!AO_CLEARANCE_OPEN[lbl];
+}
 function goToProduct(bc, srcBrand) {
   let brandMap = getBrandMap();
+  if (srcBrand === 'clearance') brandMap = [['clearance', ALL_PRODUCTS.filter(function(p){ return typeof p.clearance_price === 'number' && p.clearance_price > 0; })]].concat(brandMap);
   // כשהתוצאה הגיעה ממקור מסוים (למשל מכירת חיסול) קופצים לשם ולא למותג הראשון
   if (srcBrand) {
     const hit = brandMap.find(e => e[0] === srcBrand);
