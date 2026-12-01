@@ -15938,8 +15938,17 @@ setTimeout(loadInventoryFromSheet, 800);
     if (mBrand) {
       var brandId = decodeURIComponent(mBrand[1]);
       var catId = mCat ? decodeURIComponent(mCat[1]) : null;
+      var mCBrand = hash.match(/[#&]cbrand=([^&]+)/);
       setTimeout(function(){
         loadBrand(brandId);
+        // קישור ישיר למותג בתוך טאב החיסולים: #brand=clearance&cbrand=jabra
+        if (brandId === 'clearance' && mCBrand && currentBrand === 'clearance') {
+          var ck = decodeURIComponent(mCBrand[1]).toLowerCase();
+          if (PRODUCTS.some(function(p){ return clearanceBrandKey(p) === ck; })) {
+            currentClearanceBrand = ck; currentClearanceCat = 'all';
+            buildClearanceBrandBar(); renderCards();
+          }
+        }
         if (catId) {
           setTimeout(function(){
             // מצא את כפתור הקטגוריה ולחץ עליו
