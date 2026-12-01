@@ -15915,9 +15915,21 @@ buildHome();
 // טעינת מלאי עדכני מ-Google Sheets בכל פתיחת קטלוג (ללא תלות ב-session)
 setTimeout(loadInventoryFromSheet, 800);
 // deep link — אם יש #brand= ב-URL, כנס ישירות
-(function(){
+/* רץ גם בטעינה וגם ב-hashchange: כשהקטלוג כבר פתוח בכרטיסייה וקישור נפתח
+   באותה כרטיסייה (כרום/וואטסאפ ממחזרים אותה), רק ה-# משתנה והדף לא נטען
+   מחדש — בלי המאזין המשתמש נשאר במותג האחרון (תוקן 01/12/26, v187).
+   loadBrand משנה את ה-# ב-replaceState, שלא מפעיל hashchange — אין לולאה. */
+function _applyDeepLink(fromHashChange){
   try {
     var hash = window.location.hash;
+    if (fromHashChange) {
+      if (!/[#&](brand|promo)=/.test(hash)) return;
+      ['closeCardFullscreen','closeLightbox','closeDescModal','closeSpecModal',
+       'closeComparisonModal','closeLeafletModal','closeCartSummary'].forEach(function(f){
+        try { if (typeof window[f] === 'function') window[f](); } catch(e){}
+      });
+      try { window.scrollTo(0,0); } catch(e){}
+    }
     // deep link לעצמאות
     if (hash.match(/[#&]promo=independence/)) {
       setTimeout(function(){
@@ -15963,7 +15975,9 @@ setTimeout(loadInventoryFromSheet, 800);
       }, 100);
     }
   } catch(e){}
-})();
+}
+_applyDeepLink(false);
+window.addEventListener('hashchange', function(){ _applyDeepLink(true); });
 
 /* ── כניסה אוטומטית ──
    ההזדהות כבר שוחזרה ל-sessionStorage בראש הקובץ; כאן משלימים את מה
