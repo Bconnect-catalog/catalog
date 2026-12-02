@@ -19703,6 +19703,8 @@ function closeBrandMgmt() {
   document.getElementById('brandMgmtOverlay').style.display = 'none';
 }
 
+/* 2/12/26: שם משתמש עם גרש (למשל "סאונד צ'ק") שבר את ה-onclick שנבנה כמחרוזת —
+   הלחיצה לא עשתה כלום ואי אפשר היה לשנות חסימת מותג. השם עובר עכשיו ב-data-u. */
 function brandMgmtSelectUser(username) {
   var listEl = document.getElementById('brandMgmtList');
   if (!username) { listEl.style.display = 'none'; return; }
@@ -19716,7 +19718,7 @@ function brandMgmtSelectUser(username) {
     var icon = isBlocked ? '✗' : '✓';
     var iconColor = isBlocked ? '#dc3232' : '#27ae60';
     var statusText = isBlocked ? 'חסום' : 'מורשה';
-    html += '<div style="display:flex;align-items:center;justify-content:space-between;background:' + bgColor + ';border:1px solid ' + borderColor + ';border-radius:10px;padding:10px 14px;cursor:pointer" onclick="brandMgmtToggle(\'' + username + '\',\'' + brand.id + '\')" id="bmItem_' + brand.id + '">' +
+    html += '<div style="display:flex;align-items:center;justify-content:space-between;background:' + bgColor + ';border:1px solid ' + borderColor + ';border-radius:10px;padding:10px 14px;cursor:pointer" data-u="' + escapeHtml(username) + '" data-b="' + escapeHtml(brand.id) + '" onclick="brandMgmtToggle(this.dataset.u, this.dataset.b)" id="bmItem_' + brand.id + '">' +
       '<span style="color:#ddd;font-size:.9rem;font-weight:600">' + brand.name + '</span>' +
       '<span style="font-size:.85rem;font-weight:700;color:' + iconColor + '">' + icon + ' ' + statusText + '</span>' +
       '</div>';
