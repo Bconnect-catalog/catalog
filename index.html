@@ -9398,7 +9398,7 @@ function doExportExcel() {
     });
 
     // מתנות
-    var _xlGiftMap = {}; ALL_PRODUCTS.forEach(function(ap){ if (ap.gift_barcode && orders[ap.barcode]>0) _xlGiftMap[ap.gift_barcode]=(_xlGiftMap[ap.gift_barcode]||0)+orders[ap.barcode]; });
+    var _xlGiftMap = _buildGiftMap();
     Object.keys(_xlGiftMap).forEach(function(gbc){
       var _xlGiftProd = ALL_PRODUCTS.find(function(p){ return p.barcode === gbc; });
       if (!_xlGiftProd) return;
@@ -9675,7 +9675,7 @@ function doExportQuote() {
     });
 
     // מתנות
-    var _xlGiftMap = {}; ALL_PRODUCTS.forEach(function(ap){ if (ap.gift_barcode && orders[ap.barcode]>0) _xlGiftMap[ap.gift_barcode]=(_xlGiftMap[ap.gift_barcode]||0)+orders[ap.barcode]; });
+    var _xlGiftMap = _buildGiftMap();
     Object.keys(_xlGiftMap).forEach(function(gbc){
       var _xlGiftProd = ALL_PRODUCTS.find(function(p){ return p.barcode === gbc; });
       if (!_xlGiftProd) return;
@@ -10416,10 +10416,12 @@ function getImgHtml(p) {
 function _getGiftLabel(bc) {
   if (bc === '7290019307617') return 'מתנת עצמאות 🇮🇱';
   if (bc === '850005352617')  return 'משטח לעכבר מתנה 🎁';
+  if (bc === UG_KB_GIFT.barcode) return 'מקלדת מתנה — מבצע UGREEN 🎁';
   return 'מתנה 🎁';
 }
 function _getGiftNote(bc) {
   if (bc === '7290019307617') return 'מבצע עצמאות';
+  if (bc === UG_KB_GIFT.barcode) return UG_KB_GIFT.name;
   return '';
 }
 /* ⚠️ מפות המותג אינן המקור היחיד לתמונה: מוצר שעודכן ל-SLIDES_IMG או
@@ -11108,6 +11110,73 @@ function updateBar() {
 }
 
 
+// ══ מבצע מקלדת מתנה UGREEN — דצמבר 26 (2/12/26) ══
+// עד 31/12/26 או עד גמר מלאי המקלדת — המוקדם מביניהם.
+// בסיס: סכום שורות UGREEN בעגלה, מחיר סוחר אפקטיבי ללא מע"מ (כולל מבצע/חיסול/הנחה כפי שנכנס לעגלה).
+// 1,000–1,999 ₪ → מקלדת 1 | מ-2,000 ₪ → 2 מקלדות לכל 1,000 ₪ מלאים, מקסימום 10 (ב-5,000 ₪).
+// המקלדות נכנסות אוטומטית כשורת מתנה במחיר 0 (עגלה, וואטסאפ, אקסל, קיזוז מלאי).
+var UG_KB_GIFT = { barcode: '6941876237371', name: 'מבצע מקלדת מתנה UGREEN דצמבר 26',
+                   start: [2026, 11, 2], end: [2026, 11, 31], max: 10 };
+function _ugKbPromoActive() {
+  var now = new Date();
+  var st = new Date(UG_KB_GIFT.start[0], UG_KB_GIFT.start[1], UG_KB_GIFT.start[2], 0, 0, 0);
+  var en = new Date(UG_KB_GIFT.end[0], UG_KB_GIFT.end[1], UG_KB_GIFT.end[2], 23, 59, 59);
+  if (now > en) return false;
+  return now >= st || (typeof _isManager === 'function' && _isManager());
+}
+function _isUgreenForKbGift(p) {
+  // brand_logo = מוצר של מותג זר שיושב במערך UGREEN (למשל PC) — לא נספר
+  return !!p && p.brand_label === 'ugreen' && !p.brand_logo && !p.__free && !p.__pct_bonus;
+}
+function getUgreenKbGiftSubtotal() {
+  var sum = 0;
+  ALL_PRODUCTS.forEach(function(p) {
+    var q = orders[p.barcode] || 0;
+    if (q > 0 && _isUgreenForKbGift(p)) sum += roundHalf(parseFloat(getEffectiveDealerPrice(p)) || 0) * q;
+  });
+  return Math.round(sum * 100) / 100;
+}
+function ugKbGiftQtyForTotal(t) {
+  if (t < 1000) return 0;
+  if (t < 2000) return 1;
+  return Math.min(UG_KB_GIFT.max, Math.floor(t / 1000) * 2);
+}
+function _ugKbStockLeft() {
+  var kb = ALL_PRODUCTS.find(function(x){ return x.barcode === UG_KB_GIFT.barcode; });
+  if (!kb) return 0;
+  if (kb.stock === STOCK_UNKNOWN) return Infinity; // הגיליון עוד לא ענה — לא חוסמים
+  return Math.max(0, getStockNum(kb.stock) - (orders[UG_KB_GIFT.barcode] || 0));
+}
+function getUgreenKbGiftQty() {
+  if (!_ugKbPromoActive()) return 0;
+  var q = ugKbGiftQtyForTotal(getUgreenKbGiftSubtotal());
+  return Math.min(q, _ugKbStockLeft());
+}
+// מפת מתנות מאוחדת: gift_barcode של מוצרים + מבצע מקלדת UGREEN. מקור יחיד לעגלה ולאקסל.
+function _buildGiftMap() {
+  var m = {};
+  ALL_PRODUCTS.forEach(function(ap){ if (ap.gift_barcode && orders[ap.barcode] > 0) m[ap.gift_barcode] = (m[ap.gift_barcode]||0) + orders[ap.barcode]; });
+  try { var k = getUgreenKbGiftQty(); if (k > 0) m[UG_KB_GIFT.barcode] = (m[UG_KB_GIFT.barcode]||0) + k; } catch(e) {}
+  return m;
+}
+// שורת התקדמות בסיכום העגלה
+function _ugKbGiftHintHtml() {
+  try {
+    if (!_ugKbPromoActive() || _ugKbStockLeft() <= 0) return '';
+    var t = getUgreenKbGiftSubtotal();
+    if (t <= 0) return '';
+    var cur = ugKbGiftQtyForTotal(t), next, need;
+    if (cur >= UG_KB_GIFT.max) {
+      return '<tr><td colspan="4" style="padding:8px;background:rgba(0,200,80,.12);color:#00c850;font-size:.78rem;font-weight:700;text-align:center">🎁 מבצע UGREEN: קיבלת את המקסימום — ' + UG_KB_GIFT.max + ' מקלדות מתנה!</td></tr>';
+    }
+    if (t < 1000) { need = 1000 - t; next = 1; }
+    else { need = (Math.floor(t / 1000) + 1) * 1000 - t; next = ugKbGiftQtyForTotal(Math.floor(t / 1000) * 1000 + 1000); }
+    var fmt = function(v){ return Math.ceil(v).toLocaleString('he-IL'); };
+    return '<tr><td colspan="4" style="padding:8px;background:rgba(255,193,7,.12);color:#ffb300;font-size:.78rem;font-weight:700;text-align:center">'
+      + '⌨️ מבצע UGREEN: ₪' + fmt(t) + ' ללא מע"מ — עוד ₪' + fmt(need) + ' ותקבל ' + (next === 1 ? 'מקלדת מתנה' : next + ' מקלדות מתנה') + (cur ? ' (כרגע ' + cur + ')' : '') + '</td></tr>';
+  } catch(e) { return ''; }
+}
+
 function getIndependenceGiftQty() {
   // מחשב כמה מוצרים הוזמנו שיש להם gift_barcode (אוזניות מתנה) — לא תלוי במבצע עצמאות
   var total = 0;
@@ -11568,8 +11637,7 @@ function getOrderedProducts() {
     items.push({...shippingProduct, qty: 1, lineTotal: shippingProduct.dealer_price});
   }
   // מתנות — כל gift_barcode ייחודי שהוזמן
-  var _giftMap = {};
-  ALL_PRODUCTS.forEach(function(ap){ if (ap.gift_barcode && orders[ap.barcode] > 0) _giftMap[ap.gift_barcode] = (_giftMap[ap.gift_barcode]||0) + orders[ap.barcode]; });
+  var _giftMap = _buildGiftMap();
   Object.keys(_giftMap).forEach(function(gbc){
     var _giftProd = ALL_PRODUCTS.find(function(p){ return p.barcode === gbc; });
     if (!_giftProd) return;
@@ -12175,7 +12243,7 @@ function showCartSummary() {
       <td style="text-align:center;color:var(--muted);font-size:.82rem;padding:7px 6px">${fmtPrice(p.dealer_price)}</td>
       <td style="text-align:center;font-weight:700;padding:7px 8px" id="csline_${p.barcode}">₪${p.lineTotal.toLocaleString('he-IL')}</td>
     </tr>${_bonusRow}`;
-  }).join('');
+  }).join('') + _ugKbGiftHintHtml();
 
   document.getElementById('cartSummaryTotal').textContent = grandTotal.toLocaleString('he-IL');
   document.getElementById('cartSummaryVat').textContent = fmtDecimal(Math.round(grandTotal * 0.18 * 100)/100);
