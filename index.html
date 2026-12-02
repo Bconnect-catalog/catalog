@@ -11153,8 +11153,21 @@ function getUgreenKbGiftQty() {
   var q = ugKbGiftQtyForTotal(getUgreenKbGiftSubtotal());
   return Math.min(q, _ugKbStockLeft());
 }
+// שורת מתנה שנשמרה בהיסטוריה (02/12/26). מ-v193 מסומנת gift:true; הזמנות ישנות —
+// מזוהות לפי מחיר 0 על ברקוד שמשמש כמתנה. אסור לטעון אותה לעגלה כהזמנה רגילה:
+// ייצוא חוזר הכפיל את המתנה, ועריכה מההיסטוריה הפכה אותה לפריט בתשלום.
+function _isHistGiftLine(it) {
+  if (!it) return false;
+  if (it.gift) return true;
+  if (Number(it.price) !== 0) return false;
+  var bc = it.barcode || it.bc;
+  if (typeof UG_KB_GIFT !== 'undefined' && bc === UG_KB_GIFT.barcode) return true;
+  return ALL_PRODUCTS.some(function(ap){ return ap.gift_barcode === bc; });
+}
 // מפת מתנות מאוחדת: gift_barcode של מוצרים + מבצע מקלדת UGREEN. מקור יחיד לעגלה ולאקסל.
 function _buildGiftMap() {
+  // ייצוא חוזר מההיסטוריה — המתנות כפי שיצאו בהזמנה, לא מחושבות מחדש (מבצע שנגמר / מלאי)
+  if (window._histExport && window._histGiftMap) return JSON.parse(JSON.stringify(window._histGiftMap));
   var m = {};
   ALL_PRODUCTS.forEach(function(ap){ if (ap.gift_barcode && orders[ap.barcode] > 0) m[ap.gift_barcode] = (m[ap.gift_barcode]||0) + orders[ap.barcode]; });
   try { var k = getUgreenKbGiftQty(); if (k > 0) m[UG_KB_GIFT.barcode] = (m[UG_KB_GIFT.barcode]||0) + k; } catch(e) {}
@@ -11594,7 +11607,9 @@ function _historyOrderedProducts(h) {
     var cat = ALL_PRODUCTS.find(function(x){ return x.barcode === bc; }) || {};
     var price = Number(it.price != null ? it.price : it.dealer_price) || 0;
     var qty = Number(it.qty) || 0;
-    return Object.assign({}, cat, {
+    // שורת מתנה — באותה צורה כמו בעגלה החיה, כדי שהאקסל יציג אותה פעם אחת עם התווית שלה
+    var _gx = _isHistGiftLine(it) ? { __is_independence_gift: true, __gift_label: _getGiftLabel(bc) } : {};
+    return Object.assign({}, cat, _gx, {
       barcode: bc, name: it.name || cat.name || bc, dealer_price: price, qty: qty, lineTotal: price * qty,
       by: it.by || null, pxby: it.pxby || null, bonus: it.bonus || 0,
       promo: it.promo || null, disc: it.disc || null, __free: !!it.free,
@@ -12015,7 +12030,7 @@ function _saveHistory(extraOrderNum) {
       customerNumber: _custNum.trim(),
       agent: _agent,
       total: _total,
-      items: _items.filter(function(p){return p.barcode!=='__shipping__';}).map(function(p){return {barcode:p.barcode,name:p.name,qty:p.qty,price:p.dealer_price,by:p.by||null,pxby:p.pxby||null,bonus:p.bonus||0,promo:p.promo||null,disc:p.disc||null,free:!!p.__free,pb:(typeof _pbLineInfo==='function'?_pbLineInfo(p):null),note:(itemNotes[p._nk || p.barcode]||'')};})
+      items: _items.filter(function(p){return p.barcode!=='__shipping__';}).map(function(p){return {gift:(p.__is_independence_gift?true:undefined),barcode:p.barcode,name:p.name,qty:p.qty,price:p.dealer_price,by:p.by||null,pxby:p.pxby||null,bonus:p.bonus||0,promo:p.promo||null,disc:p.disc||null,free:!!p.__free,pb:(typeof _pbLineInfo==='function'?_pbLineInfo(p):null),note:(itemNotes[p._nk || p.barcode]||'')};})
     };
     // localStorage
     var _hist = JSON.parse(localStorage.getItem('bc_orders_history')||'[]');
@@ -12031,6 +12046,7 @@ function _saveHistory(extraOrderNum) {
     _hist.unshift(_entry);
     if (_hist.length > 100) _hist.splice(100);
     localStorage.setItem('bc_orders_history', JSON.stringify(_hist));
+    _autoMailOrderXls(_entry, _orderNum);   // לקוחות עם ניתוב מייל (סאונד צ'ק → וילי + אושרית)
     checkReorderBtn();
     localStorage.removeItem('bc_order_draft');
     // ההזמנה נשלחה — מנקים את הטיוטה של הלקוח הזה בשני הצדדים (הסוכן והלקוח),
@@ -13493,6 +13509,7 @@ function duplicateHistoryItem(key) {
 
     // טען פריטים
     (h.items || []).forEach(function(it) {
+      if (_isHistGiftLine(it)) return;   // מתנה מחושבת מחדש מהעגלה, לא נטענת כפריט בתשלום
       if (typeof _ensureFreeFromLine === 'function') _ensureFreeFromLine(it);
       var prod = ALL_PRODUCTS.find(function(p){ return p.barcode === it.barcode; });
       if (prod) { orders[it.barcode] = it.qty; }
@@ -13763,9 +13780,11 @@ function exportHistoryToExcel(key) {
     orders = {};
     orderPrices = {};
     itemNotes = {};
+    window._histGiftMap = {};
     if (h.items) {
       window._pbNoRestore = true;   // ייצוא חוזר בלבד — לא לבנות בונוסים לתוך העגלה הפתוחה
       h.items.forEach(function(it) {
+        if (_isHistGiftLine(it)) { var gb = it.barcode || it.bc; window._histGiftMap[gb] = (window._histGiftMap[gb] || 0) + (it.qty || 0); return; }
         if (typeof _ensureFreeFromLine === 'function') _ensureFreeFromLine(it);
         var bc = it.barcode || it.bc;
         orders[bc] = it.qty || 0;
@@ -13796,7 +13815,7 @@ function exportHistoryToExcel(key) {
     // אחרת פריט שהלקוח קנה את היחידות האחרונות שלו נראה "אזל", נשמט מסף המשלוח,
     // והקובץ קיבל משלוח שלא היה בהזמנה (עולם המוזיקה, 7/10/26: 1,361 ₪).
     window._histExport = h;
-    try { doExportExcel(); } finally { window._histExport = null; window._pbNoRestore = false; }
+    try { doExportExcel(); } finally { window._histExport = null; window._pbNoRestore = false; window._histGiftMap = null; }
 
     // Restore everything
     _saveHistory = _origSH;
@@ -13813,11 +13832,45 @@ function exportHistoryToExcel(key) {
     var t = document.createElement('div');
     t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1e7e34;color:#fff;padding:10px 20px;border-radius:10px;z-index:999999;font-size:.85rem;direction:rtl';
     t.textContent = '📥 קובץ Excel הורד (ללא עדכון מלאי)';
-    document.body.appendChild(t);
-    setTimeout(function(){ t.remove(); }, 3000);
+    if (!window._xlMailMode) { document.body.appendChild(t); setTimeout(function(){ t.remove(); }, 3000); }
   } catch(err) {
     alert('שגיאה: ' + err.message);
   }
+}
+
+// ══ ניתוב הזמנות במייל לפי לקוח (02/12/26) ══
+// לקוחות שכל הזמנה שלהם — וואטסאפ / מייל / Excel, ע"י הלקוח או ע"י סוכן — נשלחת
+// אוטומטית גם כקובץ אקסל במייל (מ-arbivomarko דרך הממסר). הנמענים נקבעים בשרת בלבד
+// (ORDER_MAIL_ROUTES ב-Code.gs); הרשימה כאן רק מחליטה אם לבנות קובץ ולשלוח.
+// 372120 סאונד צ'ק — וילי + אושרית (רכזת ההזמנות שלו), לבקשת וילי.
+var ORDER_MAIL_ROUTE_CUSTS = ['372120'];
+function _autoMailOrderXls(entry, orderNum) {
+  try {
+    var num = String(entry && entry.customerNumber || '').trim();
+    if (ORDER_MAIL_ROUTE_CUSTS.indexOf(num) === -1) return;
+    var h = JSON.parse(JSON.stringify(entry));
+    h.orderNumber = String(orderNum || '').trim();
+    // נדחה לסוף התור — הקריאה מגיעה מתוך _saveHistory, לפעמים מתוך doExportExcel עצמו
+    setTimeout(function () {
+      var key = encodeURIComponent(h.orderNumber || ((h.date||'')+'||'+(h.agent||'')+'||'+(h.customerName||'')+'||'+(h.customerNumber||'')));
+      var backupLH = window._loadedHistory;
+      window._loadedHistory = [h];   // exportHistoryToExcel מחפש את ההזמנה כאן
+      window._xlMailMode = {};
+      var file = null;
+      try { exportHistoryToExcel(key); file = window._xlMailMode.file; }
+      finally { window._xlMailMode = null; window._loadedHistory = backupLH; }
+      if (!file || !file.b64) return;
+      var a = {}; try { a = JSON.parse(sessionStorage.getItem('bc_auth') || '{}'); } catch (e) {}
+      fetch(SHEETS_URL, { method: 'POST', body: JSON.stringify(_credBody({
+          action: 'mailOrderRouted', fname: file.fname, b64: file.b64,
+          customerName: h.customerName || '', customerNumber: num,
+          orderDate: h.date || '', orderAgent: h.agent || '', orderUser: a.user || '',
+          orderTotal: Number(h.total) || 0, orderNumber: h.orderNumber || '', status: h.status || '' })) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (!d || !d.ok) console.warn('mailOrderRouted:', d && d.error); })
+        .catch(function (e) { console.warn('mailOrderRouted: no connection', e); });
+    }, 0);
+  } catch (e) { console.warn('_autoMailOrderXls', e); }
 }
 
 function duplicateHistoryByKey(key) {
@@ -13856,6 +13909,7 @@ function duplicateHistoryByKey(key) {
 
     // טען פריטים
     (h.items || []).forEach(function(it) {
+      if (_isHistGiftLine(it)) return;   // מתנה מחושבת מחדש מהעגלה, לא נטענת כפריט בתשלום
       if (typeof _ensureFreeFromLine === 'function') _ensureFreeFromLine(it);
       var prod = ALL_PRODUCTS.find(function(p){ return p.barcode === it.barcode; });
       if (prod) { orders[it.barcode] = it.qty; window._duplicatedBarcodes[it.barcode] = true; }
