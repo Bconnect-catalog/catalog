@@ -9190,6 +9190,7 @@ function calcPromoSavings(items) {
 
 
 function doExportExcel() {
+  try { _lockCustomerFields(); } catch(e) {}   // לקוח: שם ומספר רק מהכניסה (03/12/26)
   try {
     if (typeof XLSX === 'undefined') {
       alert('טוען את ספריית Excel... נסה שוב בעוד שנייה.');
@@ -9953,6 +9954,7 @@ function saveQuote(orderNum) {
 }
 
 function doSendEmail() {
+  try { _lockCustomerFields(); } catch(e) {}   // לקוח: שם ומספר רק מהכניסה (03/12/26)
   try {
   const items = getOrderedProducts();
   const customer = document.getElementById('customerName').value.trim();
@@ -11058,17 +11060,7 @@ function updateBar() {
   // Auto-fill customer fields from login session
   if (keys.length > 0) {
     try {
-      var auth = JSON.parse(sessionStorage.getItem('bc_auth') || 'null');
-      if (auth && auth.user && auth.role === 'customer') {
-        var cnEl = document.getElementById('customerName');
-        var cnrEl = document.getElementById('customerNumber');
-        if (cnEl && !cnEl.value) cnEl.value = auth.name || auth.user;
-        if (cnrEl && !cnrEl.value) {
-          for (var i = 0; i < USERS.length; i++) {
-            if (USERS[i].user === auth.user) { cnrEl.value = USERS[i].pass; break; }
-          }
-        }
-      }
+      _lockCustomerFields();   // לקוח: שם ומספר רק מהכניסה, נעולים (03/12/26)
     } catch(e){}
   }
   // Update mini cart in topbar
@@ -11221,6 +11213,34 @@ function _safeNum(v) {
 // מספר הלקוח כפי שהוא בטופס, מנוקה
 function _custNumVal() {
   return _safeNum((document.getElementById('customerNumber') || {}).value);
+}
+
+// ══ לקוח מחובר: שם ומספר לקוח נעולים (03/12/26) ══
+// מספר הלקוח = הסיסמה של הכניסה (נמצאת ב-bc_auth). קודם הקוד חיפש אותה ב-USERS, שם אין
+// סיסמאות — ובכניסה שמורה השדה קיבל "undefined", עבר את בדיקת החובה, וההזמנה נשמרה בלי
+// מספר לקוח (מקרה סלפי, 13 הזמנות). ללקוח אין שום אפשרות לשנות את השם או המספר.
+function _custAuthInfo() {
+  try {
+    var a = JSON.parse(sessionStorage.getItem('bc_auth') || 'null');
+    if (!a || !a.user || a.role !== 'customer') return null;
+    return {name: String(a.name || a.user).trim(), num: _safeNum(a.pass)};
+  } catch(e) { return null; }
+}
+function _lockCustomerFields() {
+  var ci = _custAuthInfo();
+  var cnEl = document.getElementById('customerName');
+  var cnrEl = document.getElementById('customerNumber');
+  [cnEl, cnrEl].forEach(function (el) {
+    if (!el) return;
+    el.readOnly = !!ci;
+    el.style.opacity = ci ? '.75' : '';
+    el.style.cursor = ci ? 'not-allowed' : '';
+    if (ci) el.title = 'הפרטים נקבעים לפי המשתמש שלך'; else el.removeAttribute('title');
+  });
+  if (!ci) return;
+  if (cnEl && cnEl.value !== ci.name) cnEl.value = ci.name;
+  if (cnrEl && cnrEl.value !== ci.num) cnrEl.value = ci.num;
+  var dd = document.getElementById('customerDropdown'); if (dd) dd.style.display = 'none';
 }
 
 function _roleBucket() {
@@ -11685,6 +11705,7 @@ function handleSendBtn() {
     // State 0→1: show fields
     /* שומרים את הסימון המקורי (כולל לוגו ביקונקט) — בלעדיו אין לאן לחזור */
     if (window._sendBtnOrig == null) window._sendBtnOrig = btn.innerHTML;
+    try { _lockCustomerFields(); } catch(e) {}
     fieldsBar.style.display = 'flex';
     btn.textContent = '';
     btn.innerHTML = 'אשר ושלח הזמנה ✓';
@@ -11888,8 +11909,9 @@ function sendOrder(action) {
   if (typeof _recalcOrderShipping === 'function') _recalcOrderShipping();
   const items = getOrderedProducts();
   if (!items.length) { alert('אין פריטים בהזמנה. נא להכניס כמויות תחילה.'); return; }
+  _lockCustomerFields();
   const customer = document.getElementById('customerName').value.trim();
-  const custNum = document.getElementById('customerNumber').value.trim();
+  const custNum = _custNumVal();   // רק ספרות — "undefined" או טקסט לא עוברים
   const agent = document.getElementById('agentSelect').value;
   const grandTotal = items.reduce((s,p) => s + p.lineTotal, 0);
   // Validate required fields
@@ -11969,17 +11991,7 @@ function sendOrder(action) {
   // Auto-fill customer fields from login session
   try {
     var auth = JSON.parse(sessionStorage.getItem('bc_auth') || 'null');
-    if (auth && auth.user && auth.role === 'customer') {
-      var cnEl = document.getElementById('customerName');
-      var cnrEl = document.getElementById('customerNumber');
-      if (cnEl && !cnEl.value) cnEl.value = auth.name || auth.user;
-      if (cnrEl && !cnrEl.value) {
-        // find pass from USERS
-        for (var i = 0; i < USERS.length; i++) {
-          if (USERS[i].user === auth.user) { cnrEl.value = USERS[i].pass; break; }
-        }
-      }
-    }
+    _lockCustomerFields();   // לקוח: שם ומספר רק מהכניסה, נעולים (03/12/26)
     // סוכן מטפל — לכל התפקידים (סוכן/מנהל וגם לקוח), בכל פתיחה של חלון השליחה
     _applyAgentSelect(auth);
   } catch(e){}
@@ -12010,6 +12022,7 @@ function _saveHistory(extraOrderNum) {
     var _items = getOrderedProducts();
     var _customer = (document.getElementById('customerName')||{}).value||'';
     var _custNum  = _custNumVal();
+    var _ciH = _custAuthInfo(); if (_ciH) { _customer = _ciH.name; _custNum = _ciH.num; }   // לקוח — רק מהכניסה
     var _agent    = (document.getElementById('agentSelect')||{}).value||'';
     var _orderNum = extraOrderNum || (document.getElementById('orderNumber')||{}).value||'';
     var _auth     = JSON.parse(sessionStorage.getItem('bc_auth')||'{}');
@@ -15529,6 +15542,7 @@ function _openWhatsApp(phone, text) {
 }
 
 function doSendWhatsApp() {
+  try { _lockCustomerFields(); } catch(e) {}   // לקוח: שם ומספר רק מהכניסה (03/12/26)
   const items = getOrderedProducts();
   const customer = document.getElementById('customerName').value.trim();
   const custNum = document.getElementById('customerNumber').value.trim();
