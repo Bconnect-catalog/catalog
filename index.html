@@ -1820,6 +1820,24 @@ function _doLoginCheck(u, p, err, btn) {
 // קובע את "הסוכן המטפל" לפי הסשן ונועל את השדה — או משחרר אותו לבחירה ידנית
 // אם לא נמצא סוכן מתאים. חייב לרוץ מחדש אחרי כל איפוס טופס, אחרת השדה נשאר
 // ריק *ונעול* והשליחה נחסמת עד רענון הדף.
+// הסוכן של הלקוח שבשדות "שם לקוח" / "מספר לקוח" (לפי רשימת המשתמשים מהשרת), או '' אם לא ידוע.
+// קודם לפי שם (סניפים חולקים מספר לקוח), ורק אז לפי מספר שאינו משותף.
+function _customerAgentOf() {
+  try {
+    var nm = ((document.getElementById('customerName') || {}).value || '').trim();
+    var num = String((document.getElementById('customerNumber') || {}).value || '').replace(/\D/g, '');
+    if (!nm && !num) return '';
+    var cs = (typeof USERS !== 'undefined' ? USERS : []).filter(function (u) { return u && u.role === 'customer'; });
+    var sc = null;
+    for (var i = 0; i < cs.length && !sc; i++) if (nm && String(cs[i].name || '').trim() === nm) sc = cs[i];
+    if (!sc && num && !(typeof _custNumShared === 'function' && _custNumShared(num))) {
+      for (var j = 0; j < cs.length && !sc; j++) if (String(cs[j].pass || '').replace(/\D/g, '') === num) sc = cs[j];
+    }
+    var ag = String(sc && sc.agent || '').trim();
+    var em = { 'marko@bconnect.co.il': 'מרקו', 'villy@bconnect.co.il': 'וילי', 'yona@bconnect.co.il': 'יונה', 'aviads@bconnect.co.il': 'אביעד', 'michalr@bconnect.co.il': 'מיכל', 'yotam@bconnect.co.il': 'יותם' };
+    return em[ag.toLowerCase()] || ag;
+  } catch (e) { return ''; }
+}
 function _applyAgentSelect(auth) {
   var sel = document.getElementById('agentSelect');
   if (!sel) return;
@@ -1855,6 +1873,10 @@ function _applyAgentSelect(auth) {
     candidates.push(auth.agent);
   } else if (auth.role === 'agent' || auth.role === 'admin') {
     // מנהל (marko@...) → מרקו | סוכן → שם המשתמש שלו
+    // לקוח של סוכן אחר → ההזמנה משויכת לסוכן של הלקוח: הוא "הסוכן המטפל", הוא מקבל
+    // את הוואטסאפ / המייל, וכך היא נשמרת בהיסטוריה (03/12/26, מרקו). מי שהזין נשאר ב-user.
+    var _custAg = _customerAgentOf();
+    if (_custAg) candidates.push(_custAg);
     var rawUser = String(auth.user || '').trim();
     var adminMap = { 'marko@bconnect.co.il': 'מרקו', 'villy@bconnect.co.il': 'וילי' };
     if (adminMap[rawUser]) candidates.push(adminMap[rawUser]);
@@ -12585,6 +12607,7 @@ function _startNewOrderFromBtn() {
 
 // מגדיר מטה-נתוני לקוח שנבחר על-ידי סוכן (מימושים, הנחה קבועה) ומעדכן תג UI
 function _applyAgentCustomerMeta(name, num) {
+  setTimeout(function () { try { _applyAgentSelect(); } catch (e) {} }, 0);   // סוכן מטפל = הסוכן של הלקוח שנבחר
   var customers = (typeof getCustomersForAgent === 'function') ? getCustomersForAgent() : (typeof USERS !== 'undefined' ? USERS : []);
   var sc = null;
   // קודם לפי שם (כמה סניפים יכולים לחלוק מספר לקוח — 24/11/26), ורק אז לפי מספר שאינו משותף
