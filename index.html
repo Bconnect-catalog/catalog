@@ -1538,7 +1538,17 @@ var BC_AUTH_TTL_DAYS = 7;
 .ret-del{flex:none;width:44px;border-radius:14px;background:rgba(12,22,40,.62);border:1px solid rgba(255,107,107,.45);color:#ff8a8a;font-size:1.05rem;cursor:pointer}
 .ret-del:hover{border-color:#ff6b6b;background:rgba(255,107,107,.12)}
 .ret-tools .ret-tbtns{display:flex;gap:6px}
-.ret-st.c{background:#2d8ae0;color:#fff}
+.ret-st.c{background:#22b573;color:#fff}
+.ret-coll.ok{background:rgba(34,181,115,.22);border-color:#22b573}
+.ret-save button.ok{background:#22b573}
+.ret-tabs{display:flex;gap:6px;margin:8px 0}
+.ret-tabs button{flex:1;padding:9px;border-radius:999px;border:1px solid rgba(45,212,214,.5);background:rgba(12,22,40,.62);color:#cfe0f2;font-weight:700;font-size:.86rem;cursor:pointer;font-family:inherit}
+.ret-tabs button.on{background:#22b573;border-color:#22b573;color:#fff}
+.ret-dlv-head{margin:14px 2px 6px;color:#7dffb5;font-weight:800;font-size:.86rem}
+.ret-find{margin:8px 0 4px}
+.ret-find input{width:100%;box-sizing:border-box;padding:11px 14px;border-radius:12px;border:1px solid rgba(45,212,214,.6);background:#13233a;color:#eaf6ff;font-size:.95rem;font-family:inherit;direction:rtl}
+.ret-badges{position:absolute;top:-8px;left:-6px;display:flex;gap:4px}
+.ret-badges .ret-badge{position:static}
 .ret-done{padding:12px 14px;border-radius:14px;background:rgba(34,181,115,.14);border:1px solid rgba(34,181,115,.6);color:#d9ffe9;font-weight:700;margin-bottom:10px;line-height:1.6}
 .ret-coll{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px;padding:12px;border-radius:12px;background:rgba(45,212,214,.08);border:1px solid rgba(45,212,214,.4)}
 .ret-coll label{display:flex;align-items:center;gap:8px;font-weight:800;color:#eaf6ff;cursor:pointer;font-size:.95rem}
@@ -1616,7 +1626,7 @@ var BC_AUTH_TTL_DAYS = 7;
 <div class="page ret-pg" id="page-ret-deliver">
   <div class="ret-head">
     <button class="ret-back" type="button" onclick="_retGo('returns')" aria-label="חזרה לרשתות">→ הרשתות</button>
-    <h1>מסירה במחסן קומה 6</h1>
+    <h1>מסירה במחסן</h1>
     <span style="width:76px"></span>
   </div>
   <div class="ret-body" id="retDeliverBody"></div>
@@ -1637,8 +1647,9 @@ var RET_CHAINS = [
 var RET_WH = [{id:'20', t:'מחסן 20 — ראשי'}, {id:'113', t:'מחסן 113 — קומה 6'}, {id:'300', t:'מחסן 300 — פגומים'}];
 var RET_ST = {OPEN:'פתוח', COLL:'נאסף מהסניף', DELIV:'נמסר במחסן', COURIER:'נשלח בשליח'};
 var _retData = null, _retLoading = false, _retErr = '', _retSel = null, _retDocId = null, _retEdit = {}, _retList = [], _retBr = null, _retBrList = [],
-    _retAll = false, _retAgent = null, _retTest = false, _retColl = {}, _retDlv = {}, _retNew = null, _retWb = null;
+    _retAll = false, _retAgent = null, _retTest = false, _retColl = {}, _retDlv = {}, _retNew = null, _retWb = null, _retSaved = {}, _retDlvTab = 'wait', _retQ = '';
 function _retReset() {
+  _retSaved = {}; _retDlvTab = 'wait'; _retQ = '';
   _retData = null; _retErr = ''; _retSel = null; _retDocId = null; _retEdit = {}; _retList = []; _retBr = null; _retBrList = [];
   _retAll = false; _retAgent = null; _retTest = false; _retColl = {}; _retDlv = {}; _retNew = null; _retWb = null;
 }
@@ -1699,6 +1710,7 @@ function _retRefresh() {
 }
 function _retFinal(r) { return r.status === RET_ST.DELIV || r.status === RET_ST.COURIER; }
 function _retOpenCount(chain) { return _retVis().filter(function (r) { return r.chain === chain && !_retFinal(r); }).length; }
+function _retDelivered() { return _retVis().filter(_retFinal); }
 function _retToDeliver() { return _retVis().filter(function (r) { return r.status === RET_ST.COLL; }); }
 function _retFmtDate(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1].slice(2) : ''; }
 function _retFmtDT(s) { var t = String(s || '').slice(11, 16); return _retFmtDate(s) + (t ? ' ' + t : ''); }
@@ -1712,8 +1724,9 @@ function _retLogoHtml(c) {
 function _retRender() {
   var g = document.getElementById('retChainsGrid'); if (!g) return;
   var ab = document.getElementById('retAgentWrap'); if (ab) ab.innerHTML = _retAgentBar();
-  var dw = document.getElementById('retDeliverWrap'), nd = _retData ? _retToDeliver().length : 0;
-  if (dw) dw.innerHTML = nd ? '<button type="button" class="ret-dlv-btn" onclick="_retGo(\'ret-deliver\')">🏢 מסירה במחסן קומה 6 — ' + nd + (nd === 1 ? ' תעודה ממתינה' : ' תעודות ממתינות') + '</button>' : '';
+  var dw = document.getElementById('retDeliverWrap'), nd = _retData ? _retToDeliver().length : 0, nf = _retData ? _retDelivered().length : 0;
+  if (dw) dw.innerHTML = (nd || nf) ? '<button type="button" class="ret-dlv-btn" onclick="_retDlvTab=\'' + (nd ? 'wait' : 'done') + '\';_retGo(\'ret-deliver\')">🏢 מסירה במחסן — ' +
+    (nd ? nd + (nd === 1 ? ' ממתינה' : ' ממתינות') : 'אין ממתינות') + (nf ? ' · ' + nf + ' נמסרו' : '') + '</button>' : '';
   g.innerHTML = RET_CHAINS.map(function (c) {
     var n = c.private ? 0 : _retOpenCount(c.id);
     return '<div class="brand-card ret-chain-card' + (c.private ? ' ret-private' : '') + '" data-chain="' + c.id + '" role="button" tabindex="0" aria-label="החזרות של ' + c.name + '" onclick="_retPick(\'' + c.id + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();_retPick(\'' + c.id + '\')}">' +
@@ -1729,7 +1742,7 @@ function _retGo(id) {
   if (id === 'ret-new') _retNewPage();
   window.scrollTo(0, 0);
 }
-function _retPick(id) { _retSel = id; _retGo('ret-chain'); }
+function _retPick(id) { _retSel = id; _retQ = ''; _retGo('ret-chain'); }
 /* עמוד 2: סניפי הרשת */
 function _retChainPage() {
   var b = document.getElementById('retChainBody'), c = _retChain(_retSel); if (!b || !c) return;
@@ -1740,27 +1753,50 @@ function _retChainPage() {
   var docs = _retVis().filter(function (r) { return r.chain === c.id; }), byBr = {};
   docs.forEach(function (r) { var k = r.branch || '—'; (byBr[k] = byBr[k] || []).push(r); });
   _retBrList = Object.keys(byBr).map(function (k) {
-    var L = byBr[k], open = L.filter(function (r) { return !_retFinal(r); }).length;
+    var L = byBr[k], open = L.filter(function (r) { return !_retFinal(r); }).length, coll = L.filter(function (r) { return r.status && r.status !== RET_ST.OPEN; }).length;
     var last = L.reduce(function (m, r) { var d = String(r.mailDate || r.docDate || ''); return d > m ? d : m; }, '');
     var ags = {}; L.forEach(function (r) { if (r.agent) ags[r.agent] = 1; });
-    return {name: k, docs: L, open: open, last: last, agents: Object.keys(ags).join(', ')};
+    return {name: k, docs: L, open: open, coll: coll, last: last, agents: Object.keys(ags).join(', ')};
   }).sort(function (x, y) { return (y.open ? 1 : 0) - (x.open ? 1 : 0) || y.last.localeCompare(x.last); });
   h += _retAgentBar() + '<div class="ret-tools"><span>' + _retOpenCount(c.id) + ' החזרות פתוחות · ' + _retBrList.length + ' סניפים</span><span class="ret-tbtns">' +
        '<button type="button" onclick="_retNewStart(\'\')">➕ תעודה חדשה</button>' +
        '<button type="button" onclick="_retLoad(true)">' + (_retLoading ? 'מרענן…' : '↻ רענון') + '</button></span></div>';
+  h += '<div class="ret-find"><input type="search" id="retFindQ" placeholder="🔍 חפש תעודה — מספר או חלק ממנו" aria-label="חיפוש תעודה לפי מספר" value="' + _retEsc(_retQ) + '" oninput="_retQ=this.value;_retFind()" autocomplete="off"></div><div id="retFindRes"></div>';
   if (_retErr) h += '<div class="ret-empty">לא ניתן לטעון את ההחזרות (' + _retEsc(_retErr) + ').</div>';
   if (!_retBrList.length && !_retErr) h += '<div class="ret-empty">אין החזרות של <b>' + _retEsc(c.name) + '</b> כרגע.</div>';
-  h += _retBrList.map(function (g, i) {
+  h += '<div id="retBrWrap">' + _retBrList.map(function (g, i) {
     var n = g.docs.length;
     return '<button type="button" class="ret-card ret-br-card" onclick="_retPickBranch(' + i + ')" aria-label="סניף ' + _retEsc(g.name) + ', ' + n + ' תעודות' + (g.open ? ', ' + g.open + ' פתוחות' : '') + '">' +
       '<span class="ret-c-main"><b class="ret-br-name">' + _retEsc(g.name) + '</b>' +
-      '<span class="ret-c-sub">' + (n === 1 ? 'תעודה אחת' : n + ' תעודות') + (g.open ? ' · ' + g.open + ' פתוחות' : ' · הכול נמסר') +
+      '<span class="ret-c-sub">' + (n === 1 ? 'תעודה אחת' : n + ' תעודות') + (g.coll ? ' · ' + g.coll + ' נאספו' : '') + (g.coll < n ? ' · ' + (n - g.coll) + ' נותרו' : '') +
       (g.last ? ' · אחרונה ' + _retFmtDate(g.last) : '') + (_retAll && !_retAgent && g.agents ? ' · ' + _retEsc(g.agents) : '') + '</span></span>' +
       '<span class="ret-arrow" aria-hidden="true">‹</span>' +
-      '<span class="ret-badge' + (g.open ? '' : ' done') + '" aria-hidden="true">' + n + '</span></button>';
-  }).join('');
+      (g.coll >= n ? '<span class="ret-badge done" aria-hidden="true">' + n + '</span>'
+        : g.coll ? '<span class="ret-badges" aria-hidden="true"><span class="ret-badge done">' + g.coll + '</span><span class="ret-badge">' + (n - g.coll) + '</span></span>'
+        : '<span class="ret-badge" aria-hidden="true">' + n + '</span>') + '</button>';
+  }).join('') + '</div>';
   b.innerHTML = h;
+  _retFind();
 }
+/* חיפוש תעודה בתוך הרשת לפי מספר או חלק ממנו (כולל תעודות שנמסרו) */
+function _retFind() {
+  var res = document.getElementById('retFindRes'), wrap = document.getElementById('retBrWrap'); if (!res) return;
+  var q = String(_retQ || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (wrap) wrap.style.display = q ? 'none' : '';
+  if (!q) { res.innerHTML = ''; return; }
+  _retList = _retVis().filter(function (r) { return r.chain === _retSel && String(r.retNo).toLowerCase().replace(/\s+/g, '').indexOf(q) >= 0; })
+    .sort(function (x, y) { return String(y.mailDate).localeCompare(String(x.mailDate)); });
+  if (!_retList.length) { res.innerHTML = '<div class="ret-empty">לא נמצאה תעודה שמספרה מכיל "' + _retEsc(_retQ) + '".</div>'; return; }
+  res.innerHTML = '<div class="ret-meta" style="margin:6px 2px">' + _retList.length + (_retList.length === 1 ? ' תעודה נמצאה' : ' תעודות נמצאו') + '</div>' +
+    _retList.map(function (r, i) {
+      var qty = (r.items || []).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
+      return '<button type="button" class="ret-card" onclick="_retFindOpen(' + i + ')">' +
+        '<span class="ret-c-main"><b>תעודה ' + _retEsc(r.retNo) + '</b> · ' + _retEsc(r.branch || '—') +
+        '<span class="ret-c-sub">' + _retFmtDate(r.docDate || r.mailDate) + ' · ' + (r.items || []).length + ' פריטים · ' + qty + ' יח\'' + (_retAll && !_retAgent ? ' · ' + _retEsc(r.agent) : '') + '</span></span>' +
+        '<span class="ret-st ' + _retStCls(r) + '">' + _retEsc(r.status || RET_ST.OPEN) + '</span><span class="ret-arrow" aria-hidden="true">‹</span></button>';
+    }).join('');
+}
+function _retFindOpen(i) { var r = _retList[i]; if (!r) return; _retBr = r.branch || '—'; _retOpenDoc(i); }
 function _retPickBranch(i) { var g = _retBrList[i]; if (!g) return; _retBr = g.name; _retGo('ret-branch'); }
 /* עמוד 2ב: התעודות של סניף אחד (עם מחיקה ליד כל תעודה) */
 function _retBranchPage() {
@@ -1836,9 +1872,10 @@ function _retDocPage() {
   });
   if (!fin) {
     var coll = _retColl[r.id], saved = r.status === RET_ST.COLL;
-    h += '<div class="ret-coll"><label><input type="checkbox"' + (coll ? ' checked' : '') + ' onchange="_retColl[_retDocId]=this.checked;_retDocPage()"> נאסף מהסניף</label>' +
+    var sv = !!_retSaved[r.id];
+    h += '<div class="ret-coll' + (saved ? ' ok' : '') + '"><label><input type="checkbox"' + (coll ? ' checked' : '') + ' onchange="_retColl[_retDocId]=this.checked;_retSaved[_retDocId]=false;_retDocPage()"> נאסף מהסניף</label>' +
       '<span class="ret-stamp">' + (coll ? (saved && r.collectedAt ? '🕓 ' + _retFmtDT(r.collectedAt) + ' ע"י ' + _retEsc(r.collectedBy) : '🕓 ייחתם בשמירה: ' + _retFmtDT(_retNowStr()) + ' · ' + _retEsc(_retWhoAmI())) : '') + '</span>' +
-      '<span class="ret-sp" style="flex:1"></span><span class="ret-save" style="margin:0"><button type="button" id="retSaveBtn" onclick="_retSave()">💾 שמור</button></span></div>' +
+      '<span class="ret-sp" style="flex:1"></span><span class="ret-save" style="margin:0"><button type="button" id="retSaveBtn" class="' + (sv ? 'ok' : '') + '" onclick="_retSave()">' + (sv ? '✓ נשמר' : '💾 שמור') + '</button></span></div>' +
       '<div class="ret-save" style="margin-top:6px"><span id="retMsg"></span></div>';
     if (saved) {
       var has20 = (r.items || []).some(function (it) { return it.have && it.wh === '20'; });
@@ -1852,10 +1889,10 @@ function _retDocPage() {
   h += '</div>';
   b.innerHTML = h;
 }
-function _retSetHave(k, v) { var ed = _retEdit[_retDocId]; if (!ed) return; ed[k].have = v; if (!v) ed[k].wh = ''; _retDocPage(); }
-function _retAllHave(v) { var ed = _retEdit[_retDocId]; if (!ed) return; ed.forEach(function (m) { m.have = v; if (!v) m.wh = ''; }); _retDocPage(); }
+function _retSetHave(k, v) { var ed = _retEdit[_retDocId]; if (!ed) return; _retSaved[_retDocId] = false; ed[k].have = v; if (!v) ed[k].wh = ''; _retDocPage(); }
+function _retAllHave(v) { var ed = _retEdit[_retDocId]; if (!ed) return; _retSaved[_retDocId] = false; ed.forEach(function (m) { m.have = v; if (!v) m.wh = ''; }); _retDocPage(); }
 function _retSetWh(k, wh) {
-  var ed = _retEdit[_retDocId]; if (!ed) return;
+  var ed = _retEdit[_retDocId]; if (!ed) return; _retSaved[_retDocId] = false;
   if (k < 0) { if (wh) ed.forEach(function (m) { m.wh = wh; m.have = true; }); }   // "בחר מחסן לכולם" = כל השורות קיימות ונקלטות שם
   else { ed[k].wh = wh; if (wh) ed[k].have = true; }
   _retDocPage();
@@ -1871,15 +1908,13 @@ function _retApplyRet(nr) {
 function _retSave() {
   var r = _retCur(), ed = _retEdit[_retDocId], coll = !!_retColl[_retDocId], btn = document.getElementById('retSaveBtn'), msg = document.getElementById('retMsg');
   if (!r || !ed) return;
-  if (coll) {
-    if (!ed.some(function (m) { return m.have; })) { alert('לא סומן אף פריט כקיים לאיסוף.'); return; }
-    var miss = ed.filter(function (m) { return m.have && !m.wh; }).length;
-    if (miss) { alert(miss === 1 ? 'פריט אחד מסומן ✓ בלי מחסן קליטה. בחר מחסן לפני השמירה.' : miss + ' פריטים מסומנים ✓ בלי מחסן קליטה. בחר מחסן לפני השמירה.'); return; }
-  }
+  if (!ed.some(function (m) { return m.have && m.wh; })) { alert('לא ניתן לשמור תעודה בלי בחירת מחסן קליטה.'); return; }
+  var miss = ed.filter(function (m) { return m.have && !m.wh; }).length;
+  if (miss) { alert(miss === 1 ? 'פריט אחד מסומן ✓ בלי מחסן קליטה. בחר מחסן לפני השמירה.' : miss + ' פריטים מסומנים ✓ בלי מחסן קליטה. בחר מחסן לפני השמירה.'); return; }
   if (btn) btn.disabled = true; if (msg) msg.textContent = 'שומר…';
   _retPost({action: 'retSave', id: r.id, marks: ed, collected: coll}).then(function (res) {
     if (!res || !res.ok) throw new Error((res && res.error) || 'שגיאה');
-    _retApplyRet(res.ret); _retRefresh();
+    _retApplyRet(res.ret); _retSaved[res.ret.id] = true; _retRefresh();
     var m2 = document.getElementById('retMsg'); if (m2) m2.textContent = coll ? '✓ נשמר · נאסף מהסניף ' + _retFmtDT(res.ret.collectedAt) : '✓ נשמר';
   }).catch(function (e) { if (btn) btn.disabled = false; if (msg) msg.textContent = '✗ לא נשמר: ' + e.message; });
 }
@@ -1922,7 +1957,7 @@ function _retBuildXls(r, c, extra) {
   return XLSX.write(wb, {bookType: 'xlsx', type: 'base64'});
 }
 function _retDoneMsg(res, okText) {
-  return res.test ? '🧪 ניסיון: המייל נשלח אל ' + (res.to || '') + ' · התעודה לא נסגרה באמת' : okText;
+  return res.test ? okText.replace('למעיין', 'אליך') + ' · 🧪 ניסיון: המייל נשלח אל ' + (res.to || '') : okText;
 }
 /* מחסן 20 — שליחויות: שטר מטען + מייל נפרד למעיין */
 function _retPickWb(inp) {
@@ -1941,7 +1976,7 @@ function _retCourier() {
   if (btn) btn.disabled = true; if (msg) msg.textContent = 'שולח…';
   _retPost({action: 'retCourier', id: r.id, waybill: _retWb, b64: b64}).then(function (res) {
     if (!res || !res.ok) throw new Error((res && res.error) || 'שגיאה');
-    if (!res.test) { r.status = RET_ST.COURIER; r.doneAt = res.at; r.doneBy = res.by; r.doneHow = 'שליחויות למחסן 20'; r.waybill = _retWb.name; }
+    { r.status = RET_ST.COURIER; r.doneAt = res.at; r.doneBy = res.by; r.doneHow = 'שליחויות למחסן 20'; r.waybill = _retWb.name; }
     _retWb = null; _retRefresh();
     var m2 = document.getElementById('retCMsg') || document.getElementById('retMsg');
     if (m2) m2.textContent = _retDoneMsg(res, '✓ נסגר ונשלח למעיין');
@@ -1949,12 +1984,49 @@ function _retCourier() {
   }).catch(function (e) { if (btn) btn.disabled = false; if (msg) msg.textContent = '✗ לא נשלח: ' + e.message; });
 }
 /* מסך מסירה במחסן קומה 6: כל התעודות שנאספו מהסניף, סימון "נמסר במחסן" ושמירה ושליחה אחת */
+function _retDlvTabs(nw, nf) {
+  return '<div class="ret-tabs" role="tablist">' +
+    '<button type="button" role="tab" aria-selected="' + (_retDlvTab === 'wait') + '" class="' + (_retDlvTab === 'wait' ? 'on' : '') + '" onclick="_retDlvTab=\'wait\';_retDeliverPage()">ממתינות למסירה (' + nw + ')</button>' +
+    '<button type="button" role="tab" aria-selected="' + (_retDlvTab === 'done') + '" class="' + (_retDlvTab === 'done' ? 'on' : '') + '" onclick="_retDlvTab=\'done\';_retDeliverPage()">נמסרו (' + nf + ')</button></div>';
+}
+function _retOpenAny(id) {
+  var r = (_retData || []).filter(function (x) { return x.id === id; })[0]; if (!r) return;
+  _retSel = r.chain; _retBr = r.branch || '—'; _retDocId = r.id; _retWb = null;
+  _retEdit[r.id] = (r.items || []).map(function (it) { return {have: !!it.have, wh: it.wh || ''}; });
+  _retColl[r.id] = r.status !== RET_ST.OPEN;
+  _retGo('ret-doc');
+}
+/* תיעוד: כל התעודות שנמסרו (קומה 6 / שליחויות), לפי מועד המסירה — 30 הימים האחרונים */
+function _retDonePage(b) {
+  var L = _retDelivered().sort(function (x, y) { return String(y.doneAt).localeCompare(String(x.doneAt)); });
+  var h = _retAgentBar() + _retDlvTabs(_retToDeliver().length, L.length);
+  if (!L.length) { b.innerHTML = h + '<div class="ret-empty">עוד אין תעודות שנמסרו במחסן.</div>'; return; }
+  var last = '';
+  L.forEach(function (r) {
+    var key = String(r.doneAt).slice(0, 16) + '|' + r.doneHow + '|' + r.doneBy;
+    if (key !== last) {
+      last = key;
+      var n = L.filter(function (x) { return String(x.doneAt).slice(0, 16) + '|' + x.doneHow + '|' + x.doneBy === key; }).length;
+      h += '<div class="ret-dlv-head">' + (r.status === RET_ST.COURIER ? '🚚 ' : '🏢 ') + _retEsc(r.doneHow || r.status) + ' · ' + _retFmtDT(r.doneAt) + ' · ע"י ' + _retEsc(r.doneBy) + ' · ' + (n === 1 ? 'תעודה אחת' : n + ' תעודות') + '</div>';
+    }
+    var c = _retChain(r.chain) || {name: r.chain};
+    var qty = (r.items || []).filter(function (it) { return it.have; }).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
+    var whs = {}; (r.items || []).forEach(function (it) { if (it.have && it.wh) whs[it.wh] = 1; });
+    h += '<button type="button" class="ret-card" onclick="_retOpenAny(\'' + _retEsc(r.id) + '\')">' +
+      '<span class="ret-c-main"><b>' + _retEsc(c.name) + ' · ' + _retEsc(r.branch) + ' · תעודה ' + _retEsc(r.retNo) + '</b>' +
+      '<span class="ret-c-sub">נאסף ' + _retFmtDT(r.collectedAt) + ' ע"י ' + _retEsc(r.collectedBy) + ' · ' + qty + ' יח\' · מחסן ' + Object.keys(whs).sort().join(', ') +
+      (r.waybill ? ' · שטר מטען: ' + _retEsc(r.waybill) : '') + '</span></span>' +
+      '<span class="ret-st d">' + _retEsc(r.status) + '</span><span class="ret-arrow" aria-hidden="true">‹</span></button>';
+  });
+  b.innerHTML = h;
+}
 function _retDeliverPage() {
   var b = document.getElementById('retDeliverBody'); if (!b) return;
+  if (_retDlvTab === 'done') { _retDonePage(b); return; }
   var L = _retToDeliver().sort(function (x, y) { return String(x.collectedAt).localeCompare(String(y.collectedAt)); });
   Object.keys(_retDlv).forEach(function (id) { if (!L.some(function (r) { return r.id === id; })) delete _retDlv[id]; });
   var nSel = L.filter(function (r) { return _retDlv[r.id]; }).length, all = L.length && nSel === L.length;
-  var h = _retAgentBar();
+  var h = _retAgentBar() + _retDlvTabs(L.length, _retDelivered().length);
   if (!L.length) { b.innerHTML = h + '<div class="ret-empty">אין תעודות שנאספו מהסניף וממתינות למסירה.<br>סמן "נאסף מהסניף" בתעודה ושמור — והיא תופיע כאן.</div>'; return; }
   h += '<div class="ret-tools"><label style="display:flex;align-items:center;gap:6px;font-weight:700;cursor:pointer"><input type="checkbox"' + (all ? ' checked' : '') + ' onchange="_retDlvAll(this.checked)" style="width:20px;height:20px;accent-color:#22b573"> סמן הכל</label><span>' + L.length + ' תעודות ממתינות</span></div>';
   h += L.map(function (r) {
@@ -1980,8 +2052,8 @@ function _retDeliver() {
   if (btn) btn.disabled = true; if (msg) msg.textContent = 'שולח…';
   _retPost({action: 'retDeliver', ids: L.map(function (r) { return r.id; }), files: files}).then(function (res) {
     if (!res || !res.ok) throw new Error((res && res.error) || 'שגיאה');
-    if (!res.test) L.forEach(function (r) { r.status = RET_ST.DELIV; r.doneAt = res.at; r.doneBy = res.by; r.doneHow = 'מסירה במחסן קומה 6'; delete _retDlv[r.id]; });
-    _retRefresh();
+    L.forEach(function (r) { r.status = RET_ST.DELIV; r.doneAt = res.at; r.doneBy = res.by; r.doneHow = 'מסירה במחסן קומה 6'; delete _retDlv[r.id]; });
+    _retDlvTab = 'done'; _retRefresh();
     var m2 = document.getElementById('retDMsg');
     var t = _retDoneMsg(res, '✓ ' + L.length + (L.length === 1 ? ' תעודה נמסרה ונשלחה למעיין' : ' תעודות נמסרו ונשלחו למעיין'));
     if (m2) m2.textContent = t; else { var b = document.getElementById('retDeliverBody'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="ret-done">' + _retEsc(t) + '</div>'); }
