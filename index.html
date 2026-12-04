@@ -1469,6 +1469,248 @@ var BC_AUTH_TTL_DAYS = 7;
   <div style="position:fixed;bottom:8px;left:10px;font-size:.6rem;color:#8a8a99;z-index:10;pointer-events:none;font-family:sans-serif" id="updateDateBadge" hidden></div>
 </div>
 
+<!-- ══ RETURNS PAGE (04/12/26) ══
+     דף החזרות מהרשתות: נפתח בהחלקה ימינה בעמוד הבית, לסוכנים ולמנהלים בלבד.
+     שלב ראשון — טאבים של הרשתות; התוכן של כל רשת ייבנה בהמשך. -->
+<style>
+#page-returns .ret-head{display:flex;align-items:center;gap:10px;padding:18px 16px 6px;max-width:700px;margin:0 auto;direction:rtl}
+#page-returns .ret-head h1{flex:1;margin:0;color:#eaf4ff;font-size:1.25rem;font-weight:800;text-align:center;text-shadow:0 0 10px rgba(45,212,214,.35)}
+#page-returns .ret-back{padding:8px 14px;border-radius:999px;background:rgba(12,22,40,.6);border:1.4px solid rgba(45,212,214,.78);color:#eaf6ff;font-size:.9rem;cursor:pointer}
+#page-returns .ret-sub{text-align:center;color:#9fb4cc;font-size:.82rem;margin:0 16px 4px;direction:rtl}
+.ret-chain-name{color:#f2f8ff;font-size:1.15rem;font-weight:800;letter-spacing:.5px;line-height:1.2;padding:14px 4px;text-shadow:0 0 12px rgba(var(--cy),.55)}
+#retChainsGrid{grid-template-columns:repeat(2,1fr)!important}
+#retChainsGrid .brand-card{padding:8px}
+#retChainsGrid .ret-private{grid-column:1 / -1;min-height:64px}
+.ret-chain-card.sel{border-color:rgba(var(--cy),1);box-shadow:0 0 8px rgba(var(--cy),.7),inset 0 0 32px rgba(var(--cy),.32)}
+#retPanel{max-width:700px;margin:0 auto;padding:0 16px 40px;direction:rtl}
+#retPanel .ret-empty{margin-top:18px;padding:18px;border-radius:14px;background:rgba(12,22,40,.55);border:1px dashed rgba(45,212,214,.5);color:#cfe0f2;text-align:center;font-size:.9rem;line-height:1.6}
+.ret-chain-card{position:relative}
+.ret-badge{position:absolute;top:6px;left:6px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ff8a1f;color:#fff;font-size:.78rem;font-weight:800;line-height:22px;text-align:center;box-shadow:0 0 6px rgba(255,138,31,.7)}
+.ret-tools{display:flex;justify-content:space-between;align-items:center;margin:14px 0 8px;padding:8px 12px;border-radius:12px;background:rgba(12,22,40,.62);color:#cfe0f2;font-size:.86rem}
+.ret-tools button{background:none;border:1px solid rgba(45,212,214,.6);color:#eaf6ff;border-radius:999px;padding:5px 12px;font-size:.8rem;cursor:pointer}
+.ret-doc{margin-bottom:10px;border-radius:14px;background:rgba(12,22,40,.62);border:1px solid rgba(45,212,214,.35);overflow:hidden}
+.ret-doc-h{display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;color:#eaf4ff;font-size:.9rem;line-height:1.4}
+.ret-doc-h .ret-h-main{flex:1}
+.ret-doc-h .ret-h-sub{display:block;color:#9fb4cc;font-size:.76rem}
+.ret-st{flex:none;font-size:.74rem;font-weight:800;border-radius:999px;padding:3px 10px;background:#ff8a1f;color:#fff}
+.ret-st.p{background:#e8c22a;color:#1a1a1a}.ret-st.d{background:#22b573}
+.ret-doc-b{padding:0 12px 12px;border-top:1px solid rgba(45,212,214,.2)}
+.ret-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 2px;color:#cfe0f2;font-size:.82rem;border-bottom:1px dashed rgba(159,180,204,.3)}
+.ret-bar label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;color:#eaf6ff}
+.ret-bar .ret-sp{flex:1}
+.ret-row{display:grid;grid-template-columns:34px 1fr;gap:4px 8px;padding:10px 2px;border-bottom:1px solid rgba(159,180,204,.15)}
+.ret-row input[type=checkbox],.ret-bar input[type=checkbox]{width:22px;height:22px;accent-color:#22b573;cursor:pointer}
+.ret-row .ret-ck{grid-row:1 / span 2;display:flex;align-items:flex-start;padding-top:2px}
+.ret-desc{color:#f2f8ff;font-size:.88rem;font-weight:700;line-height:1.35}
+.ret-meta{color:#9fb4cc;font-size:.76rem;margin-top:2px;direction:rtl}
+.ret-meta b{color:#eaf6ff}
+.ret-wh{grid-column:2;display:flex;gap:6px;flex-wrap:wrap}
+.ret-wh button{flex:1;min-width:84px;padding:6px 4px;border-radius:9px;border:1px solid rgba(159,180,204,.45);background:rgba(255,255,255,.04);color:#cfe0f2;font-size:.76rem;line-height:1.2;cursor:pointer}
+.ret-wh button b{display:block;font-size:.9rem;color:#eaf6ff}
+.ret-wh button.on{background:rgba(45,212,214,.25);border-color:#2dd4d6;color:#fff;box-shadow:0 0 6px rgba(45,212,214,.55)}
+.ret-wh button.on.w300{background:rgba(255,90,90,.25);border-color:#ff6b6b;box-shadow:0 0 6px rgba(255,107,107,.5)}
+.ret-bar .ret-wh{grid-column:auto}
+.ret-bar .ret-wh{flex-basis:100%}
+.ret-save{display:flex;align-items:center;gap:10px;margin-top:12px}
+.ret-save button{padding:9px 22px;border-radius:999px;border:none;background:linear-gradient(90deg,#1f6fe0,#2dd4d6);color:#fff;font-weight:800;font-size:.92rem;cursor:pointer}
+.ret-save button:disabled{opacity:.5;cursor:default}
+.ret-save span{color:#9fb4cc;font-size:.8rem}
+</style>
+<div class="page" id="page-returns">
+  <div class="ret-head">
+    <button class="ret-back" type="button" onclick="_retClose()" aria-label="חזרה לעמוד הבית">→ חזרה</button>
+    <h1>החזרות מהרשתות</h1>
+    <span style="width:76px"></span>
+  </div>
+  <div class="ret-sub">בחר רשת לצפייה בהחזרות לאיסוף</div>
+  <div class="brands-section">
+    <div class="brands-title">— הרשתות —</div>
+    <div class="brands-grid" id="retChainsGrid"></div>
+  </div>
+  <div id="retPanel"></div>
+</div>
+<script>
+/* ══ דף החזרות: רשתות + מעבר בסיבוב על ציר (04/12/26) ══ */
+var RET_CHAINS = [
+  {id:'kravitz', logo:'img/chains/kravitz.webp', name:'קרביץ'},
+  {id:'bug', logo:'img/chains/bug.webp', name:'באג'},
+  {id:'machsanei', logo:'img/chains/machsanei.webp', name:'מחסני חשמל'},
+  {id:'shekem', logo:'img/chains/shekem.webp', name:'שקם אלקטריק'},
+  {id:'alm', logo:'img/chains/alm.webp', name:'א.ל.מ'},
+  {id:'officedepot', logo:'img/chains/officedepot.webp', name:'אופיס דיפו'},
+  {id:'private', name:'👤 לקוחות פרטיים', private:true}   // מתנהל במתכונת אחרת — ייבנה בנפרד
+];
+var _retSel = null;
+function _retRender() {
+  var g = document.getElementById('retChainsGrid'); if (!g) return;
+  g.innerHTML = RET_CHAINS.map(function (c) {
+    return '<div class="brand-card ret-chain-card' + (c.private ? ' ret-private' : '') + (_retSel === c.id ? ' sel' : '') + '" data-chain="' + c.id + '" role="button" tabindex="0" aria-label="החזרות של ' + c.name + '" onclick="_retPick(\'' + c.id + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();_retPick(\'' + c.id + '\')}">' +
+      (c.logo ? '<div class="brand-tile-face"><img src="' + c.logo + '" alt="' + c.name + '"></div>' : '<div class="ret-chain-name">' + c.name + '</div>') +
+      (!c.private && _retOpenCount(c.id) ? '<span class="ret-badge" aria-label="' + _retOpenCount(c.id) + ' החזרות פתוחות">' + _retOpenCount(c.id) + '</span>' : '') +
+      '</div>';
+  }).join('');
+}
+function _retPick(id) {
+  _retSel = id; _retOpenDoc = null; _retRender();
+  _retPanel();
+}
+/* ── החזרות (גיליון "החזרות", Returns.gs) ── */
+var RET_WH = [{id:'20', t:'ראשי'}, {id:'113', t:'קומה 6'}, {id:'300', t:'פגומים'}];
+var _retData = null, _retLoading = false, _retErr = '', _retOpenDoc = null, _retEdit = {}, _retList = [];
+function _retReset() { _retData = null; _retErr = ''; _retSel = null; _retOpenDoc = null; _retEdit = {}; _retList = []; var p = document.getElementById('retPanel'); if (p) p.innerHTML = ''; }
+function _retEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function _retApi(action, params) {
+  if (window._RET_MOCK) return Promise.resolve(window._RET_MOCK(action, params));
+  var qs = Object.keys(params || {}).map(function (k) { return '&' + k + '=' + encodeURIComponent(params[k]); }).join('');
+  return fetch(SHEETS_URL + '?action=' + action + qs + _credQS() + '&_=' + Date.now()).then(function (r) { return r.json(); });
+}
+function _retLoad(force) {
+  if (_retLoading || (_retData && !force)) return;
+  _retLoading = true; _retErr = ''; _retPanel();
+  _retApi('getReturns', {}).then(function (d) {
+    _retLoading = false;
+    if (!d || !d.ok) { _retErr = (d && d.error) || 'שגיאה'; _retData = _retData || []; }
+    else _retData = d.returns || [];
+    _retRender(); _retPanel();
+  }).catch(function () { _retLoading = false; _retErr = 'אין חיבור לשרת'; _retData = _retData || []; _retRender(); _retPanel(); });
+}
+function _retOpenCount(chain) {
+  return (_retData || []).filter(function (r) { return r.chain === chain && r.status !== 'נאסף'; }).length;
+}
+function _retFmtDate(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1].slice(2) : ''; }
+function _retPanel() {
+  var p = document.getElementById('retPanel'); if (!p) return;
+  var c = RET_CHAINS.filter(function (x) { return x.id === _retSel; })[0];
+  if (!c) { p.innerHTML = ''; return; }
+  if (c.private) { p.innerHTML = '<div class="ret-empty">החזרות מ<b>לקוחות פרטיים</b> יופיעו כאן.<br>המסך הזה ייבנה בנפרד, במתכונת משלו.</div>'; return; }
+  if (_retLoading && !_retData) { p.innerHTML = '<div class="ret-empty">טוען החזרות…</div>'; return; }
+  _retList = (_retData || []).filter(function (r) { return r.chain === c.id; }).sort(function (a, b) {
+    var da = a.status === 'נאסף' ? 1 : 0, db = b.status === 'נאסף' ? 1 : 0;
+    return da - db || String(b.mailDate).localeCompare(String(a.mailDate));
+  });
+  var h = '<div class="ret-tools"><span><b>' + _retEsc(c.name) + '</b> · ' + _retOpenCount(c.id) + ' פתוחות</span>' +
+          '<button type="button" onclick="_retLoad(true)">' + (_retLoading ? 'מרענן…' : '↻ רענון') + '</button></div>';
+  if (_retErr) h += '<div class="ret-empty">לא ניתן לטעון את ההחזרות (' + _retEsc(_retErr) + ').</div>';
+  if (!_retList.length && !_retErr) h += '<div class="ret-empty">אין החזרות של <b>' + _retEsc(c.name) + '</b> כרגע.</div>';
+  h += _retList.map(function (r, i) { return _retDocHtml(r, i); }).join('');
+  p.innerHTML = h;
+}
+function _retDocHtml(r, i) {
+  var st = r.status === 'נאסף' ? 'd' : (r.status === 'חלקי' ? 'p' : '');
+  var qty = (r.items || []).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
+  var h = '<div class="ret-doc"><div class="ret-doc-h" role="button" tabindex="0" onclick="_retToggle(' + i + ')" onkeydown="if(event.key===\'Enter\'){_retToggle(' + i + ')}">' +
+    '<span class="ret-h-main"><b>' + _retEsc(r.branch || '—') + '</b> · החזרה ' + _retEsc(r.retNo) +
+    '<span class="ret-h-sub">' + _retFmtDate(r.docDate || r.mailDate) + ' · ' + (r.items || []).length + ' פריטים · ' + qty + ' יח\'' +
+    (r.by ? ' · עודכן ע"י ' + _retEsc(r.by) + ' ' + _retFmtDate(r.at) : '') + '</span></span>' +
+    '<span class="ret-st ' + st + '">' + _retEsc(r.status || 'פתוח') + '</span></div>';
+  if (_retOpenDoc === r.id) h += _retBodyHtml(r, i);
+  return h + '</div>';
+}
+function _retWhBtns(i, k, cur) {
+  return RET_WH.map(function (w) {
+    var on = cur === w.id;
+    return '<button type="button" class="' + (on ? 'on ' : '') + 'w' + w.id + '" aria-pressed="' + on + '" onclick="_retSetWh(' + i + ',' + k + ',\'' + w.id + '\')"><b>' + w.id + '</b>' + w.t + '</button>';
+  }).join('');
+}
+function _retBodyHtml(r, i) {
+  var ed = _retEdit[r.id], all = ed.length && ed.every(function (m) { return m.have; });
+  var h = '<div class="ret-doc-b"><div class="ret-bar"><label><input type="checkbox"' + (all ? ' checked' : '') + ' onchange="_retAllHave(' + i + ',this.checked)"> סמן הכל ✓</label>' +
+          '<span class="ret-sp"></span><span>הכל למחסן:</span><div class="ret-wh">' + _retWhBtns(i, -1, '') + '</div></div>';
+  (r.items || []).forEach(function (it, k) {
+    var m = ed[k] || {};
+    h += '<div class="ret-row"><label class="ret-ck"><input type="checkbox" aria-label="קיים לאיסוף"' + (m.have ? ' checked' : '') + ' onchange="_retSetHave(' + i + ',' + k + ',this.checked)"></label>' +
+      '<div><div class="ret-desc">' + _retEsc(it.desc || '—') + '</div><div class="ret-meta">' +
+      (it.bc ? 'ברקוד <b>' + _retEsc(it.bc) + '</b>' : (it.sku ? 'מק"ט רשת <b>' + _retEsc(it.sku) + '</b>' : '')) + ' · כמות <b>' + _retEsc(it.qty) + '</b></div></div>' +
+      '<div class="ret-wh" role="group" aria-label="מחסן קליטה">' + _retWhBtns(i, k, m.wh) + '</div></div>';
+  });
+  return h + '<div class="ret-save"><button type="button" onclick="_retSave(' + i + ')">💾 שמירה</button><span id="retMsg' + i + '"></span></div></div>';
+}
+function _retToggle(i) {
+  var r = _retList[i]; if (!r) return;
+  _retOpenDoc = _retOpenDoc === r.id ? null : r.id;
+  if (_retOpenDoc && !_retEdit[r.id]) _retEdit[r.id] = (r.items || []).map(function (it) { return {have: !!it.have, wh: it.wh || ''}; });
+  _retPanel();
+}
+function _retSetHave(i, k, v) { var r = _retList[i]; if (!r) return; _retEdit[r.id][k].have = v; _retPanel(); }
+function _retAllHave(i, v) { var r = _retList[i]; if (!r) return; _retEdit[r.id].forEach(function (m) { m.have = v; }); _retPanel(); }
+function _retSetWh(i, k, wh) {
+  var r = _retList[i]; if (!r) return;
+  var ed = _retEdit[r.id];
+  if (k < 0) ed.forEach(function (m) { m.wh = wh; m.have = true; });   // "הכל למחסן" = כל השורות קיימות ונקלטות שם
+  else { ed[k].wh = ed[k].wh === wh ? '' : wh; if (ed[k].wh) ed[k].have = true; }
+  _retPanel();
+}
+function _retSave(i) {
+  var r = _retList[i]; if (!r) return;
+  var ed = _retEdit[r.id], msg = document.getElementById('retMsg' + i);
+  var miss = ed.filter(function (m) { return m.have && !m.wh; }).length;
+  if (miss && !confirm(miss + ' שורות מסומנות ✓ בלי מחסן קליטה. לשמור בכל זאת?')) return;
+  var btn = msg && msg.previousElementSibling; if (btn) btn.disabled = true;
+  if (msg) msg.textContent = 'שומר…';
+  _retApi('saveReturn', {id: r.id, marks: JSON.stringify(ed)}).then(function (d) {
+    if (!d || !d.ok) throw new Error((d && d.error) || 'שגיאה');
+    r.items = d.items; r.status = d.status; r.by = d.by; r.at = d.at;
+    _retEdit[r.id] = d.items.map(function (it) { return {have: !!it.have, wh: it.wh || ''}; });
+    _retRender(); _retPanel();
+    var m2 = document.getElementById('retMsg' + _retList.indexOf(r)); if (m2) m2.textContent = '✓ נשמר · ' + d.status;
+  }).catch(function (e) { if (btn) btn.disabled = false; if (msg) msg.textContent = '✗ לא נשמר: ' + e.message; });
+}
+/* סיבוב "סטנד על ציר": הדף הנוכחי מסתובב 90° והחדש נכנס מהצד השני */
+var _retBusy = false;
+function _retFlip(fromId, toId, dir) {
+  var from = document.getElementById('page-' + fromId), to = document.getElementById('page-' + toId);
+  if (_retBusy || !from || !to) return;
+  var reduce = false; try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  if (reduce || !from.animate) { showPage(toId); return; }
+  _retBusy = true;
+  var P = 'perspective(1600px) ';
+  from.style.transformOrigin = '50% 30vh';
+  from.animate([{transform: P + 'rotateY(0deg)', opacity: 1}, {transform: P + 'rotateY(' + (dir * 90) + 'deg)', opacity: .6}],
+    {duration: 260, easing: 'ease-in'}).onfinish = function () {
+    from.style.transformOrigin = '';
+    showPage(toId);
+    to.style.transformOrigin = '50% 30vh';
+    to.animate([{transform: P + 'rotateY(' + (-dir * 90) + 'deg)', opacity: .6}, {transform: P + 'rotateY(0deg)', opacity: 1}],
+      {duration: 300, easing: 'ease-out'}).onfinish = function () { to.style.transformOrigin = ''; _retBusy = false; };
+  };
+}
+function _retOpen() { _retRender(); _retFlip('home', 'returns', 1); _retLoad(false); }
+function _retClose() { _retFlip('returns', 'home', -1); }
+(function () {
+  var x0 = null, y0 = 0, t0 = 0;
+  function _skip(el) {
+    for (; el && el !== document.body; el = el.parentElement) {
+      var tn = el.tagName;
+      if (tn === 'INPUT' || tn === 'TEXTAREA' || tn === 'SELECT') return true;
+      if (el.id === 'globalResults') return true;
+      if (el.scrollWidth > el.clientWidth + 4) {
+        var ox = getComputedStyle(el).overflowX;
+        if (ox === 'auto' || ox === 'scroll') return true;
+      }
+    }
+    return false;
+  }
+  document.addEventListener('touchstart', function (e) {
+    x0 = null;
+    if (e.touches.length !== 1) return;
+    var act = document.querySelector('.page.active');
+    if (!act || (act.id !== 'page-home' && act.id !== 'page-returns')) return;
+    if (typeof _isAgentOrAdmin === 'function' && !_isAgentOrAdmin()) return;
+    if (_skip(e.target)) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, {passive: true});
+  document.addEventListener('touchend', function (e) {
+    if (x0 === null) return;
+    var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Date.now() - t0 > 800 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    var act = document.querySelector('.page.active'); if (!act) return;
+    if (act.id === 'page-home' && dx > 0) _retOpen();          // החלקה ימינה → דף ההחזרות
+    else if (act.id === 'page-returns' && dx < 0) _retClose(); // החלקה שמאלה → חזרה הביתה
+  }, {passive: true});
+})();
+</script>
+
 <!-- ══ CATALOG PAGE ══ -->
 <a id="catalogMain" tabindex="-1"></a>
 <div class="page" id="page-catalog" role="main">
@@ -1712,6 +1954,7 @@ function doLogin() {
 // כל דבר שמכיל נתוני לקוח חייב להתאפס כאן.
 function _resetSessionState() {
   try {
+    if (typeof _retReset === 'function') _retReset();   // דף החזרות — נתוני הסוכן הקודם
     orders = {}; orderPrices = {}; itemNotes = {}; bonusOrders = {};
     shippingLineAdded = false; shippingProduct = null;
     if (typeof _clearFreeItems === 'function') _clearFreeItems(); if (typeof _clearPctBonus === 'function') _clearPctBonus();
