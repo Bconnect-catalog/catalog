@@ -1444,6 +1444,7 @@ var BC_AUTH_TTL_DAYS = 7;
       <button onclick="_startNewOrderFromBtn()" style="flex:1;padding:14px 8px;border-radius:999px;background:rgba(12,22,40,var(--a-fill));-webkit-backdrop-filter:blur(16px) saturate(165%);backdrop-filter:blur(16px) saturate(165%);border:1.4px solid rgba(45,212,214,.78);color:#eaf6ff;font-size:1rem;cursor:pointer;box-shadow:0 0 4px rgba(45,212,214,.34),inset 0 0 26px rgba(45,212,214,.22),inset 0 1px 0 rgba(255,255,255,.10),0 6px 24px rgba(0,0,0,.5);font-weight:700">🛒 התחל הזמנה</button>
       <button onclick="openOrderHistory()" style="flex:1;padding:14px 8px;border-radius:999px;background:rgba(12,22,40,var(--a-fill));-webkit-backdrop-filter:blur(16px) saturate(165%);backdrop-filter:blur(16px) saturate(165%);border:1.4px solid rgba(45,212,214,.78);color:#eaf6ff;font-size:1rem;cursor:pointer;box-shadow:0 0 4px rgba(45,212,214,.34),inset 0 0 26px rgba(45,212,214,.22),inset 0 1px 0 rgba(255,255,255,.10),0 6px 24px rgba(0,0,0,.5);font-weight:600">📋 היסטוריית הזמנות</button>
       <button id="agingHomeBtn" onclick="openAgingCard()" style="display:none;flex:1;padding:14px 8px;border-radius:999px;background:rgba(12,22,40,var(--a-fill));-webkit-backdrop-filter:blur(16px) saturate(165%);backdrop-filter:blur(16px) saturate(165%);border:1.4px solid rgba(45,212,214,.78);color:#eaf6ff;font-size:1rem;cursor:pointer;box-shadow:0 0 4px rgba(45,212,214,.34),inset 0 0 26px rgba(45,212,214,.22),inset 0 1px 0 rgba(255,255,255,.10),0 6px 24px rgba(0,0,0,.5);font-weight:600">💳 גיול חובות</button>
+      <button id="retHomeBtn" onclick="_retOpen()" aria-label="החזרות מהרשתות" style="display:none;flex:1;padding:14px 8px;border-radius:999px;background:rgba(12,22,40,var(--a-fill));-webkit-backdrop-filter:blur(16px) saturate(165%);backdrop-filter:blur(16px) saturate(165%);border:1.4px solid rgba(45,212,214,.78);color:#eaf6ff;font-size:1rem;cursor:pointer;box-shadow:0 0 4px rgba(45,212,214,.34),inset 0 0 26px rgba(45,212,214,.22),inset 0 1px 0 rgba(255,255,255,.10),0 6px 24px rgba(0,0,0,.5);font-weight:600">📦 החזרות</button>
     </div>
     <div id="agentCustBadge" style="display:none;margin-top:8px;padding:8px 12px;border-radius:10px;background:rgba(168,127,255,.12);border:1px solid rgba(168,127,255,.35);font-size:.8rem;direction:rtl;text-align:center"></div>
     <div id="reorderSearchRow" style="display:none;flex-direction:column;gap:8px">
@@ -1469,54 +1470,63 @@ var BC_AUTH_TTL_DAYS = 7;
   <div style="position:fixed;bottom:8px;left:10px;font-size:.6rem;color:#8a8a99;z-index:10;pointer-events:none;font-family:sans-serif" id="updateDateBadge" hidden></div>
 </div>
 
-<!-- ══ RETURNS PAGE (04/12/26) ══
-     דף החזרות מהרשתות: נפתח בהחלקה ימינה בעמוד הבית, לסוכנים ולמנהלים בלבד.
-     שלב ראשון — טאבים של הרשתות; התוכן של כל רשת ייבנה בהמשך. -->
+<!-- ══ RETURNS PAGES (04/12/26) ══
+     החזרות מהרשתות, לסוכנים ולמנהלים בלבד. שלושה עמודים, כמו קטלוג המותגים:
+     page-returns (אריחי הרשתות) → page-ret-chain (ההחזרות של הרשת) → page-ret-doc (תעודה אחת).
+     בטלפון: החלקה ימינה מעמוד הבית; במחשב: כפתור "📦 החזרות". הנתונים: Returns.gs (גיליון "החזרות").
+     "שמור ושלח" שומר את הסימון ושולח למעיין אקסל במבנה של ההזמנה, דרך ממסר המיילים של הקטלוג. -->
 <style>
-#page-returns .ret-head{display:flex;align-items:center;gap:10px;padding:18px 16px 6px;max-width:700px;margin:0 auto;direction:rtl}
-#page-returns .ret-head h1{flex:1;margin:0;color:#eaf4ff;font-size:1.25rem;font-weight:800;text-align:center;text-shadow:0 0 10px rgba(45,212,214,.35)}
-#page-returns .ret-back{padding:8px 14px;border-radius:999px;background:rgba(12,22,40,.6);border:1.4px solid rgba(45,212,214,.78);color:#eaf6ff;font-size:.9rem;cursor:pointer}
-#page-returns .ret-sub{text-align:center;color:#9fb4cc;font-size:.82rem;margin:0 16px 4px;direction:rtl}
+.ret-pg .ret-head{display:flex;align-items:center;gap:10px;padding:18px 16px 6px;max-width:700px;margin:0 auto;direction:rtl}
+.ret-pg .ret-head h1{flex:1;margin:0;color:#eaf4ff;font-size:1.25rem;font-weight:800;text-align:center;text-shadow:0 0 10px rgba(45,212,214,.35)}
+.ret-pg .ret-back{padding:8px 14px;border-radius:999px;background:rgba(12,22,40,.6);border:1.4px solid rgba(45,212,214,.78);color:#eaf6ff;font-size:.9rem;cursor:pointer;white-space:nowrap}
+.ret-pg .ret-sub{text-align:center;color:#9fb4cc;font-size:.82rem;margin:0 16px 4px;direction:rtl}
 .ret-chain-name{color:#f2f8ff;font-size:1.15rem;font-weight:800;letter-spacing:.5px;line-height:1.2;padding:14px 4px;text-shadow:0 0 12px rgba(var(--cy),.55)}
+@media (hover:none),(pointer:coarse){#retHomeBtn{display:none!important}}
 #retChainsGrid{grid-template-columns:repeat(2,1fr)!important}
 #retChainsGrid .brand-card{padding:8px}
 #retChainsGrid .ret-private{grid-column:1 / -1;min-height:64px}
-.ret-chain-card.sel{border-color:rgba(var(--cy),1);box-shadow:0 0 8px rgba(var(--cy),.7),inset 0 0 32px rgba(var(--cy),.32)}
-#retPanel{max-width:700px;margin:0 auto;padding:0 16px 40px;direction:rtl}
-#retPanel .ret-empty{margin-top:18px;padding:18px;border-radius:14px;background:rgba(12,22,40,.55);border:1px dashed rgba(45,212,214,.5);color:#cfe0f2;text-align:center;font-size:.9rem;line-height:1.6}
 .ret-chain-card{position:relative}
 .ret-badge{position:absolute;top:6px;left:6px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ff8a1f;color:#fff;font-size:.78rem;font-weight:800;line-height:22px;text-align:center;box-shadow:0 0 6px rgba(255,138,31,.7)}
-.ret-tools{display:flex;justify-content:space-between;align-items:center;margin:14px 0 8px;padding:8px 12px;border-radius:12px;background:rgba(12,22,40,.62);color:#cfe0f2;font-size:.86rem}
+.ret-body{max-width:700px;margin:0 auto;padding:0 16px 40px;direction:rtl}
+.ret-empty{margin-top:18px;padding:18px;border-radius:14px;background:rgba(12,22,40,.55);border:1px dashed rgba(45,212,214,.5);color:#cfe0f2;text-align:center;font-size:.9rem;line-height:1.6}
+/* לוגו הרשת בראש העמוד */
+.ret-logo{max-width:340px;margin:6px auto 10px;border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.ret-logo img{display:block;width:100%;height:auto}
+.ret-logo.txt{background:rgba(12,22,40,.62);padding:14px;text-align:center}
+.ret-tools{display:flex;justify-content:space-between;align-items:center;margin:8px 0;padding:8px 12px;border-radius:12px;background:rgba(12,22,40,.62);color:#cfe0f2;font-size:.86rem}
 .ret-tools button{background:none;border:1px solid rgba(45,212,214,.6);color:#eaf6ff;border-radius:999px;padding:5px 12px;font-size:.8rem;cursor:pointer}
-.ret-doc{margin-bottom:10px;border-radius:14px;background:rgba(12,22,40,.62);border:1px solid rgba(45,212,214,.35);overflow:hidden}
-.ret-doc-h{display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;color:#eaf4ff;font-size:.9rem;line-height:1.4}
-.ret-doc-h .ret-h-main{flex:1}
-.ret-doc-h .ret-h-sub{display:block;color:#9fb4cc;font-size:.76rem}
+/* רשימת התעודות */
+.ret-card{display:flex;align-items:center;gap:10px;width:100%;margin-bottom:10px;padding:12px 14px;border-radius:14px;background:rgba(12,22,40,.62);border:1px solid rgba(45,212,214,.35);color:#eaf4ff;font-size:.9rem;line-height:1.4;text-align:right;cursor:pointer;font-family:inherit}
+.ret-card:hover{border-color:#2dd4d6}
+.ret-card .ret-c-main{flex:1}
+.ret-card .ret-c-sub{display:block;color:#9fb4cc;font-size:.76rem}
+.ret-card .ret-arrow{color:#9fb4cc;font-size:1.1rem}
 .ret-st{flex:none;font-size:.74rem;font-weight:800;border-radius:999px;padding:3px 10px;background:#ff8a1f;color:#fff}
 .ret-st.p{background:#e8c22a;color:#1a1a1a}.ret-st.d{background:#22b573}
-.ret-doc-b{padding:0 12px 12px;border-top:1px solid rgba(45,212,214,.2)}
-.ret-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 2px;color:#cfe0f2;font-size:.82rem;border-bottom:1px dashed rgba(159,180,204,.3)}
+/* התעודה */
+.ret-dochead{padding:12px 14px;border-radius:14px;background:rgba(12,22,40,.62);border:1px solid rgba(45,212,214,.35);color:#eaf4ff;font-size:.9rem;line-height:1.6;margin-bottom:10px}
+.ret-dochead .ret-dh-top{display:flex;align-items:center;gap:8px}
+.ret-dochead .ret-dh-top b{flex:1;font-size:1.05rem}
+.ret-dochead .ret-dh-sub{color:#9fb4cc;font-size:.8rem}
+.ret-sheet{border-radius:14px;background:rgba(12,22,40,.62);border:1px solid rgba(45,212,214,.35);padding:0 12px 12px}
+.ret-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 2px;color:#cfe0f2;font-size:.85rem;border-bottom:1px dashed rgba(159,180,204,.3)}
 .ret-bar label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;color:#eaf6ff}
 .ret-bar .ret-sp{flex:1}
-.ret-row{display:grid;grid-template-columns:34px 1fr;gap:4px 8px;padding:10px 2px;border-bottom:1px solid rgba(159,180,204,.15)}
+.ret-row{display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:4px 10px;padding:10px 2px;border-bottom:1px solid rgba(159,180,204,.15)}
 .ret-row input[type=checkbox],.ret-bar input[type=checkbox]{width:22px;height:22px;accent-color:#22b573;cursor:pointer}
-.ret-row .ret-ck{grid-row:1 / span 2;display:flex;align-items:flex-start;padding-top:2px}
 .ret-desc{color:#f2f8ff;font-size:.88rem;font-weight:700;line-height:1.35}
-.ret-meta{color:#9fb4cc;font-size:.76rem;margin-top:2px;direction:rtl}
+.ret-meta{color:#9fb4cc;font-size:.76rem;margin-top:2px}
 .ret-meta b{color:#eaf6ff}
-.ret-wh{grid-column:2;display:flex;gap:6px;flex-wrap:wrap}
-.ret-wh button{flex:1;min-width:84px;padding:6px 4px;border-radius:9px;border:1px solid rgba(159,180,204,.45);background:rgba(255,255,255,.04);color:#cfe0f2;font-size:.76rem;line-height:1.2;cursor:pointer}
-.ret-wh button b{display:block;font-size:.9rem;color:#eaf6ff}
-.ret-wh button.on{background:rgba(45,212,214,.25);border-color:#2dd4d6;color:#fff;box-shadow:0 0 6px rgba(45,212,214,.55)}
-.ret-wh button.on.w300{background:rgba(255,90,90,.25);border-color:#ff6b6b;box-shadow:0 0 6px rgba(255,107,107,.5)}
-.ret-bar .ret-wh{grid-column:auto}
-.ret-bar .ret-wh{flex-basis:100%}
-.ret-save{display:flex;align-items:center;gap:10px;margin-top:12px}
-.ret-save button{padding:9px 22px;border-radius:999px;border:none;background:linear-gradient(90deg,#1f6fe0,#2dd4d6);color:#fff;font-weight:800;font-size:.92rem;cursor:pointer}
+.ret-whsel{min-width:132px;padding:7px 8px;border-radius:9px;border:1px solid rgba(159,180,204,.55);background:#13233a;color:#eaf6ff;font-size:.82rem;cursor:pointer;font-family:inherit}
+.ret-whsel.on{border-color:#2dd4d6;box-shadow:0 0 6px rgba(45,212,214,.5)}
+.ret-whsel.w300{border-color:#ff6b6b;box-shadow:0 0 6px rgba(255,107,107,.45)}
+@media (max-width:520px){.ret-row{grid-template-columns:34px 1fr}.ret-row .ret-whsel{grid-column:2;width:100%}}
+.ret-save{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:14px}
+.ret-save button{padding:10px 24px;border-radius:999px;border:none;background:linear-gradient(90deg,#1f6fe0,#2dd4d6);color:#fff;font-weight:800;font-size:.95rem;cursor:pointer}
 .ret-save button:disabled{opacity:.5;cursor:default}
 .ret-save span{color:#9fb4cc;font-size:.8rem}
 </style>
-<div class="page" id="page-returns">
+<div class="page ret-pg" id="page-returns">
   <div class="ret-head">
     <button class="ret-back" type="button" onclick="_retClose()" aria-label="חזרה לעמוד הבית">→ חזרה</button>
     <h1>החזרות מהרשתות</h1>
@@ -1527,10 +1537,25 @@ var BC_AUTH_TTL_DAYS = 7;
     <div class="brands-title">— הרשתות —</div>
     <div class="brands-grid" id="retChainsGrid"></div>
   </div>
-  <div id="retPanel"></div>
+</div>
+<div class="page ret-pg" id="page-ret-chain">
+  <div class="ret-head">
+    <button class="ret-back" type="button" onclick="_retGo('returns')" aria-label="חזרה לרשתות">→ הרשתות</button>
+    <h1 id="retChainTitle">החזרות</h1>
+    <span style="width:76px"></span>
+  </div>
+  <div class="ret-body" id="retChainBody"></div>
+</div>
+<div class="page ret-pg" id="page-ret-doc">
+  <div class="ret-head">
+    <button class="ret-back" type="button" onclick="_retGo('ret-chain')" aria-label="חזרה לרשימת ההחזרות">→ ההחזרות</button>
+    <h1 id="retDocTitle">תעודת החזרה</h1>
+    <span style="width:76px"></span>
+  </div>
+  <div class="ret-body" id="retDocBody"></div>
 </div>
 <script>
-/* ══ דף החזרות: רשתות + מעבר בסיבוב על ציר (04/12/26) ══ */
+/* ══ החזרות מהרשתות (04/12/26) ══ */
 var RET_CHAINS = [
   {id:'kravitz', logo:'img/chains/kravitz.webp', name:'קרביץ'},
   {id:'bug', logo:'img/chains/bug.webp', name:'באג'},
@@ -1540,119 +1565,190 @@ var RET_CHAINS = [
   {id:'officedepot', logo:'img/chains/officedepot.webp', name:'אופיס דיפו'},
   {id:'private', name:'👤 לקוחות פרטיים', private:true}   // מתנהל במתכונת אחרת — ייבנה בנפרד
 ];
-var _retSel = null;
-function _retRender() {
-  var g = document.getElementById('retChainsGrid'); if (!g) return;
-  g.innerHTML = RET_CHAINS.map(function (c) {
-    return '<div class="brand-card ret-chain-card' + (c.private ? ' ret-private' : '') + (_retSel === c.id ? ' sel' : '') + '" data-chain="' + c.id + '" role="button" tabindex="0" aria-label="החזרות של ' + c.name + '" onclick="_retPick(\'' + c.id + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();_retPick(\'' + c.id + '\')}">' +
-      (c.logo ? '<div class="brand-tile-face"><img src="' + c.logo + '" alt="' + c.name + '"></div>' : '<div class="ret-chain-name">' + c.name + '</div>') +
-      (!c.private && _retOpenCount(c.id) ? '<span class="ret-badge" aria-label="' + _retOpenCount(c.id) + ' החזרות פתוחות">' + _retOpenCount(c.id) + '</span>' : '') +
-      '</div>';
-  }).join('');
-}
-function _retPick(id) {
-  _retSel = id; _retOpenDoc = null; _retRender();
-  _retPanel();
-}
-/* ── החזרות (גיליון "החזרות", Returns.gs) ── */
-var RET_WH = [{id:'20', t:'ראשי'}, {id:'113', t:'קומה 6'}, {id:'300', t:'פגומים'}];
-var _retData = null, _retLoading = false, _retErr = '', _retOpenDoc = null, _retEdit = {}, _retList = [];
-function _retReset() { _retData = null; _retErr = ''; _retSel = null; _retOpenDoc = null; _retEdit = {}; _retList = []; var p = document.getElementById('retPanel'); if (p) p.innerHTML = ''; }
+var RET_WH = [{id:'20', t:'מחסן 20 — ראשי'}, {id:'113', t:'מחסן 113 — קומה 6'}, {id:'300', t:'מחסן 300 — פגומים'}];
+var _retData = null, _retLoading = false, _retErr = '', _retSel = null, _retDocId = null, _retEdit = {}, _retList = [];
+function _retReset() { _retData = null; _retErr = ''; _retSel = null; _retDocId = null; _retEdit = {}; _retList = []; }
 function _retEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function _retChain(id) { return RET_CHAINS.filter(function (x) { return x.id === id; })[0]; }
 function _retApi(action, params) {
   if (window._RET_MOCK) return Promise.resolve(window._RET_MOCK(action, params));
   var qs = Object.keys(params || {}).map(function (k) { return '&' + k + '=' + encodeURIComponent(params[k]); }).join('');
   return fetch(SHEETS_URL + '?action=' + action + qs + _credQS() + '&_=' + Date.now()).then(function (r) { return r.json(); });
 }
+function _retPost(body) {
+  if (window._RET_MOCK) return Promise.resolve(window._RET_MOCK(body.action, body));
+  return fetch(SHEETS_URL, {method: 'POST', body: JSON.stringify(_credBody(body))}).then(function (r) { return r.json(); });
+}
 function _retLoad(force) {
   if (_retLoading || (_retData && !force)) return;
-  _retLoading = true; _retErr = ''; _retPanel();
+  _retLoading = true; _retErr = ''; _retRefresh();
   _retApi('getReturns', {}).then(function (d) {
     _retLoading = false;
     if (!d || !d.ok) { _retErr = (d && d.error) || 'שגיאה'; _retData = _retData || []; }
     else _retData = d.returns || [];
-    _retRender(); _retPanel();
-  }).catch(function () { _retLoading = false; _retErr = 'אין חיבור לשרת'; _retData = _retData || []; _retRender(); _retPanel(); });
+    _retRefresh();
+  }).catch(function () { _retLoading = false; _retErr = 'אין חיבור לשרת'; _retData = _retData || []; _retRefresh(); });
+}
+function _retRefresh() {
+  _retRender();
+  var a = document.querySelector('.page.active');
+  if (a && a.id === 'page-ret-chain') _retChainPage();
+  if (a && a.id === 'page-ret-doc') _retDocPage();
 }
 function _retOpenCount(chain) {
   return (_retData || []).filter(function (r) { return r.chain === chain && r.status !== 'נאסף'; }).length;
 }
 function _retFmtDate(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1].slice(2) : ''; }
-function _retPanel() {
-  var p = document.getElementById('retPanel'); if (!p) return;
-  var c = RET_CHAINS.filter(function (x) { return x.id === _retSel; })[0];
-  if (!c) { p.innerHTML = ''; return; }
-  if (c.private) { p.innerHTML = '<div class="ret-empty">החזרות מ<b>לקוחות פרטיים</b> יופיעו כאן.<br>המסך הזה ייבנה בנפרד, במתכונת משלו.</div>'; return; }
-  if (_retLoading && !_retData) { p.innerHTML = '<div class="ret-empty">טוען החזרות…</div>'; return; }
-  _retList = (_retData || []).filter(function (r) { return r.chain === c.id; }).sort(function (a, b) {
-    var da = a.status === 'נאסף' ? 1 : 0, db = b.status === 'נאסף' ? 1 : 0;
-    return da - db || String(b.mailDate).localeCompare(String(a.mailDate));
-  });
-  var h = '<div class="ret-tools"><span><b>' + _retEsc(c.name) + '</b> · ' + _retOpenCount(c.id) + ' פתוחות</span>' +
-          '<button type="button" onclick="_retLoad(true)">' + (_retLoading ? 'מרענן…' : '↻ רענון') + '</button></div>';
-  if (_retErr) h += '<div class="ret-empty">לא ניתן לטעון את ההחזרות (' + _retEsc(_retErr) + ').</div>';
-  if (!_retList.length && !_retErr) h += '<div class="ret-empty">אין החזרות של <b>' + _retEsc(c.name) + '</b> כרגע.</div>';
-  h += _retList.map(function (r, i) { return _retDocHtml(r, i); }).join('');
-  p.innerHTML = h;
+function _retLogoHtml(c) {
+  return c.logo ? '<div class="ret-logo"><img src="' + c.logo + '" alt="' + _retEsc(c.name) + '"></div>'
+                : '<div class="ret-logo txt"><div class="ret-chain-name">' + _retEsc(c.name) + '</div></div>';
 }
-function _retDocHtml(r, i) {
-  var st = r.status === 'נאסף' ? 'd' : (r.status === 'חלקי' ? 'p' : '');
-  var qty = (r.items || []).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
-  var h = '<div class="ret-doc"><div class="ret-doc-h" role="button" tabindex="0" onclick="_retToggle(' + i + ')" onkeydown="if(event.key===\'Enter\'){_retToggle(' + i + ')}">' +
-    '<span class="ret-h-main"><b>' + _retEsc(r.branch || '—') + '</b> · החזרה ' + _retEsc(r.retNo) +
-    '<span class="ret-h-sub">' + _retFmtDate(r.docDate || r.mailDate) + ' · ' + (r.items || []).length + ' פריטים · ' + qty + ' יח\'' +
-    (r.by ? ' · עודכן ע"י ' + _retEsc(r.by) + ' ' + _retFmtDate(r.at) : '') + '</span></span>' +
-    '<span class="ret-st ' + st + '">' + _retEsc(r.status || 'פתוח') + '</span></div>';
-  if (_retOpenDoc === r.id) h += _retBodyHtml(r, i);
-  return h + '</div>';
-}
-function _retWhBtns(i, k, cur) {
-  return RET_WH.map(function (w) {
-    var on = cur === w.id;
-    return '<button type="button" class="' + (on ? 'on ' : '') + 'w' + w.id + '" aria-pressed="' + on + '" onclick="_retSetWh(' + i + ',' + k + ',\'' + w.id + '\')"><b>' + w.id + '</b>' + w.t + '</button>';
+/* עמוד 1: אריחי הרשתות */
+function _retRender() {
+  var g = document.getElementById('retChainsGrid'); if (!g) return;
+  g.innerHTML = RET_CHAINS.map(function (c) {
+    var n = c.private ? 0 : _retOpenCount(c.id);
+    return '<div class="brand-card ret-chain-card' + (c.private ? ' ret-private' : '') + '" data-chain="' + c.id + '" role="button" tabindex="0" aria-label="החזרות של ' + c.name + '" onclick="_retPick(\'' + c.id + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();_retPick(\'' + c.id + '\')}">' +
+      (c.logo ? '<div class="brand-tile-face"><img src="' + c.logo + '" alt="' + c.name + '"></div>' : '<div class="ret-chain-name">' + c.name + '</div>') +
+      (n ? '<span class="ret-badge" aria-label="' + n + ' החזרות פתוחות">' + n + '</span>' : '') +
+      '</div>';
   }).join('');
 }
-function _retBodyHtml(r, i) {
-  var ed = _retEdit[r.id], all = ed.length && ed.every(function (m) { return m.have; });
-  var h = '<div class="ret-doc-b"><div class="ret-bar"><label><input type="checkbox"' + (all ? ' checked' : '') + ' onchange="_retAllHave(' + i + ',this.checked)"> סמן הכל ✓</label>' +
-          '<span class="ret-sp"></span><span>הכל למחסן:</span><div class="ret-wh">' + _retWhBtns(i, -1, '') + '</div></div>';
+function _retGo(id) { showPage(id); if (id === 'ret-chain') _retChainPage(); if (id === 'ret-doc') _retDocPage(); if (id === 'returns') _retRender(); }
+function _retPick(id) { _retSel = id; _retGo('ret-chain'); }
+/* עמוד 2: ההחזרות של הרשת */
+function _retChainPage() {
+  var b = document.getElementById('retChainBody'), c = _retChain(_retSel); if (!b || !c) return;
+  document.getElementById('retChainTitle').textContent = c.private ? 'לקוחות פרטיים' : 'החזרות — ' + c.name;
+  var h = _retLogoHtml(c);
+  if (c.private) { b.innerHTML = h + '<div class="ret-empty">החזרות מ<b>לקוחות פרטיים</b> יופיעו כאן.<br>המסך הזה ייבנה בנפרד, במתכונת משלו.</div>'; return; }
+  if (_retLoading && !_retData) { b.innerHTML = h + '<div class="ret-empty">טוען החזרות…</div>'; return; }
+  _retList = (_retData || []).filter(function (r) { return r.chain === c.id; }).sort(function (x, y) {
+    var dx = x.status === 'נאסף' ? 1 : 0, dy = y.status === 'נאסף' ? 1 : 0;
+    return dx - dy || String(y.mailDate).localeCompare(String(x.mailDate));
+  });
+  h += '<div class="ret-tools"><span>' + _retOpenCount(c.id) + ' החזרות פתוחות</span>' +
+       '<button type="button" onclick="_retLoad(true)">' + (_retLoading ? 'מרענן…' : '↻ רענון') + '</button></div>';
+  if (_retErr) h += '<div class="ret-empty">לא ניתן לטעון את ההחזרות (' + _retEsc(_retErr) + ').</div>';
+  if (!_retList.length && !_retErr) h += '<div class="ret-empty">אין החזרות של <b>' + _retEsc(c.name) + '</b> כרגע.</div>';
+  h += _retList.map(function (r, i) {
+    var st = r.status === 'נאסף' ? 'd' : (r.status === 'חלקי' ? 'p' : '');
+    var qty = (r.items || []).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
+    return '<button type="button" class="ret-card" onclick="_retOpenDoc(' + i + ')">' +
+      '<span class="ret-c-main"><b>' + _retEsc(r.branch || '—') + '</b> · החזרה ' + _retEsc(r.retNo) +
+      '<span class="ret-c-sub">' + _retFmtDate(r.docDate || r.mailDate) + ' · ' + (r.items || []).length + ' פריטים · ' + qty + ' יח\'' +
+      (r.by ? ' · עודכן ע"י ' + _retEsc(r.by) + ' ' + _retFmtDate(r.at) : '') + '</span></span>' +
+      '<span class="ret-st ' + st + '">' + _retEsc(r.status || 'פתוח') + '</span><span class="ret-arrow" aria-hidden="true">‹</span></button>';
+  }).join('');
+  b.innerHTML = h;
+}
+function _retOpenDoc(i) {
+  var r = _retList[i]; if (!r) return;
+  _retDocId = r.id;
+  _retEdit[r.id] = (r.items || []).map(function (it) { return {have: !!it.have, wh: it.wh || ''}; });
+  _retGo('ret-doc');
+}
+/* עמוד 3: תעודה אחת */
+function _retCur() { return (_retData || []).filter(function (r) { return r.id === _retDocId; })[0]; }
+function _retWhSel(onchange, cur, label) {
+  return '<select class="ret-whsel' + (cur ? ' on' : '') + (cur === '300' ? ' w300' : '') + '" aria-label="' + label + '" onchange="' + onchange + '">' +
+    '<option value="">בחר מחסן</option>' +
+    RET_WH.map(function (w) { return '<option value="' + w.id + '"' + (cur === w.id ? ' selected' : '') + '>' + w.t + '</option>'; }).join('') + '</select>';
+}
+function _retDocPage() {
+  var b = document.getElementById('retDocBody'), r = _retCur(), c = _retChain(_retSel);
+  if (!b) return;
+  if (!r || !c) { b.innerHTML = '<div class="ret-empty">התעודה לא נמצאה.</div>'; return; }
+  var ed = _retEdit[r.id] || (_retEdit[r.id] = (r.items || []).map(function (it) { return {have: !!it.have, wh: it.wh || ''}; }));
+  document.getElementById('retDocTitle').textContent = 'החזרה ' + r.retNo;
+  var st = r.status === 'נאסף' ? 'd' : (r.status === 'חלקי' ? 'p' : '');
+  var qty = (r.items || []).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
+  var all = ed.length && ed.every(function (m) { return m.have; });
+  var h = _retLogoHtml(c) +
+    '<div class="ret-dochead"><div class="ret-dh-top"><b>' + _retEsc(c.name) + ' · ' + _retEsc(r.branch || '—') + '</b><span class="ret-st ' + st + '">' + _retEsc(r.status || 'פתוח') + '</span></div>' +
+    '<div>תעודת החזרה <b>' + _retEsc(r.retNo) + '</b> · ' + _retFmtDate(r.docDate || r.mailDate) + '</div>' +
+    '<div class="ret-dh-sub">' + (r.items || []).length + ' פריטים · ' + qty + ' יח\'' + (r.by ? ' · עודכן ע"י ' + _retEsc(r.by) + ' ' + _retFmtDate(r.at) + ' ' + String(r.at || '').slice(11, 16) : '') + '</div></div>' +
+    '<div class="ret-sheet"><div class="ret-bar"><label><input type="checkbox"' + (all ? ' checked' : '') + ' onchange="_retAllHave(this.checked)"> סמן הכל ✓</label>' +
+    '<span class="ret-sp"></span>' + _retWhSel('_retSetWh(-1,this.value)', '', 'מחסן קליטה לכל הפריטים').replace('>בחר מחסן<', '>בחר מחסן לכולם<') + '</div>';
   (r.items || []).forEach(function (it, k) {
     var m = ed[k] || {};
-    h += '<div class="ret-row"><label class="ret-ck"><input type="checkbox" aria-label="קיים לאיסוף"' + (m.have ? ' checked' : '') + ' onchange="_retSetHave(' + i + ',' + k + ',this.checked)"></label>' +
+    h += '<div class="ret-row"><input type="checkbox" aria-label="קיים לאיסוף"' + (m.have ? ' checked' : '') + ' onchange="_retSetHave(' + k + ',this.checked)">' +
       '<div><div class="ret-desc">' + _retEsc(it.desc || '—') + '</div><div class="ret-meta">' +
       (it.bc ? 'ברקוד <b>' + _retEsc(it.bc) + '</b>' : (it.sku ? 'מק"ט רשת <b>' + _retEsc(it.sku) + '</b>' : '')) + ' · כמות <b>' + _retEsc(it.qty) + '</b></div></div>' +
-      '<div class="ret-wh" role="group" aria-label="מחסן קליטה">' + _retWhBtns(i, k, m.wh) + '</div></div>';
+      _retWhSel('_retSetWh(' + k + ',this.value)', m.wh, 'מחסן קליטה') + '</div>';
   });
-  return h + '<div class="ret-save"><button type="button" onclick="_retSave(' + i + ')">💾 שמירה</button><span id="retMsg' + i + '"></span></div></div>';
+  h += '<div class="ret-save"><button type="button" id="retSendBtn" onclick="_retSaveSend()">💾 שמור ושלח</button><span id="retMsg"></span></div></div>';
+  b.innerHTML = h;
 }
-function _retToggle(i) {
-  var r = _retList[i]; if (!r) return;
-  _retOpenDoc = _retOpenDoc === r.id ? null : r.id;
-  if (_retOpenDoc && !_retEdit[r.id]) _retEdit[r.id] = (r.items || []).map(function (it) { return {have: !!it.have, wh: it.wh || ''}; });
-  _retPanel();
+function _retSetHave(k, v) { var ed = _retEdit[_retDocId]; if (!ed) return; ed[k].have = v; if (!v) ed[k].wh = ''; _retDocPage(); }
+function _retAllHave(v) { var ed = _retEdit[_retDocId]; if (!ed) return; ed.forEach(function (m) { m.have = v; if (!v) m.wh = ''; }); _retDocPage(); }
+function _retSetWh(k, wh) {
+  var ed = _retEdit[_retDocId]; if (!ed) return;
+  if (k < 0) { if (wh) ed.forEach(function (m) { m.wh = wh; m.have = true; }); }   // "בחר מחסן לכולם" = כל השורות קיימות ונקלטות שם
+  else { ed[k].wh = wh; if (wh) ed[k].have = true; }
+  _retDocPage();
 }
-function _retSetHave(i, k, v) { var r = _retList[i]; if (!r) return; _retEdit[r.id][k].have = v; _retPanel(); }
-function _retAllHave(i, v) { var r = _retList[i]; if (!r) return; _retEdit[r.id].forEach(function (m) { m.have = v; }); _retPanel(); }
-function _retSetWh(i, k, wh) {
-  var r = _retList[i]; if (!r) return;
-  var ed = _retEdit[r.id];
-  if (k < 0) ed.forEach(function (m) { m.wh = wh; m.have = true; });   // "הכל למחסן" = כל השורות קיימות ונקלטות שם
-  else { ed[k].wh = ed[k].wh === wh ? '' : wh; if (ed[k].wh) ed[k].have = true; }
-  _retPanel();
+function _retWhName(id) { var w = RET_WH.filter(function (x) { return x.id === id; })[0]; return w ? w.t : ''; }
+/* אקסל במבנה של קובץ ההזמנה (doExportExcel): כותרת, שורות פרטים, טבלה בכותרת כהה, מימין לשמאל, נעול */
+function _retBuildXls(r, c, ed, stamp, who) {
+  var wb = XLSX.utils.book_new(), ws = {}; ws['!merges'] = [];
+  function sc(R, C, v, bold, sz, color, h, fill) {
+    var st = {alignment: {horizontal: h || 'right', vertical: 'center', wrapText: true, readingOrder: 2}, font: {sz: sz || 11}};
+    if (bold) st.font.bold = true; if (color) st.font.color = {rgb: color};
+    if (fill) st.fill = {fgColor: {rgb: fill}, patternType: 'solid'};
+    ws[XLSX.utils.encode_cell({r: R, c: C})] = {t: typeof v === 'number' ? 'n' : 's', v: v, s: st};
+  }
+  function merge(R) { ws['!merges'].push({s: {r: R, c: 0}, e: {r: R, c: 5}}); }
+  var R = 0;
+  sc(R, 0, 'החזרה מ' + c.name + ' — BConnect', true, 14); merge(R); R++;
+  sc(R, 0, ''); merge(R); R++;
+  ['רשת: ' + c.name, 'סניף: ' + (r.branch || ''), 'מספר החזרה: ' + r.retNo, 'תאריך התעודה: ' + _retFmtDate(r.docDate || r.mailDate),
+   'נאסף ע"י: ' + who, 'עודכן: ' + stamp].forEach(function (t) { sc(R, 0, t); merge(R); R++; });
+  sc(R, 0, ''); merge(R); R++;
+  ['#', 'שם פריט', 'כמות', 'ברקוד', 'נאסף', 'מחסן קליטה'].forEach(function (t, C) { sc(R, C, t, true, 11, 'FFFFFFFF', 'right', 'FF2C2C2C'); }); R++;
+  var tq = 0, tc = 0;
+  (r.items || []).forEach(function (it, k) {
+    var m = ed[k] || {}, q = Number(it.qty) || 0; tq += q; if (m.have) tc += q;
+    sc(R, 0, k + 1, false, 11, null, 'center');
+    sc(R, 1, it.desc || '');
+    sc(R, 2, q, false, 11, null, 'center');
+    ws[XLSX.utils.encode_cell({r: R, c: 3})] = {t: 's', v: String(it.bc || (it.sku ? 'מק"ט רשת ' + it.sku : '')), s: {font: {sz: 10}, alignment: {horizontal: 'center', readingOrder: 2}}};
+    sc(R, 4, m.have ? '✓' : 'לא נמצא', !m.have, 11, m.have ? null : 'FFFF0000', 'center');
+    sc(R, 5, m.have ? _retWhName(m.wh) : '', false, 11, null, 'right');
+    R++;
+  });
+  sc(R, 0, ''); merge(R); R++;
+  sc(R, 0, 'סה"כ יחידות בתעודה: ' + tq + ' · נאספו: ' + tc, true); merge(R); R++;
+  ws['!ref'] = XLSX.utils.encode_range({s: {r: 0, c: 0}, e: {r: R, c: 5}});
+  ws['!cols'] = [{wch: 3.5}, {wch: 42}, {wch: 6}, {wch: 16}, {wch: 9}, {wch: 20}];
+  ws['!sheetView'] = {rightToLeft: true};
+  ws['!protect'] = {password: 'bc-xlsx-lock-2026', sheet: true, selectLockedCells: false, selectUnlockedCells: false};
+  XLSX.utils.book_append_sheet(wb, ws, 'החזרה');
+  wb.Workbook = {Sheets: [{RTL: true}]};
+  return XLSX.write(wb, {bookType: 'xlsx', type: 'base64'});
 }
-function _retSave(i) {
-  var r = _retList[i]; if (!r) return;
-  var ed = _retEdit[r.id], msg = document.getElementById('retMsg' + i);
+function _retSaveSend() {
+  var r = _retCur(), c = _retChain(_retSel), ed = _retEdit[_retDocId], msg = document.getElementById('retMsg'), btn = document.getElementById('retSendBtn');
+  if (!r || !c || !ed) return;
+  if (!ed.some(function (m) { return m.have; })) { alert('לא סומן אף פריט כקיים לאיסוף.'); return; }
   var miss = ed.filter(function (m) { return m.have && !m.wh; }).length;
-  if (miss && !confirm(miss + ' שורות מסומנות ✓ בלי מחסן קליטה. לשמור בכל זאת?')) return;
-  var btn = msg && msg.previousElementSibling; if (btn) btn.disabled = true;
-  if (msg) msg.textContent = 'שומר…';
-  _retApi('saveReturn', {id: r.id, marks: JSON.stringify(ed)}).then(function (d) {
-    if (!d || !d.ok) throw new Error((d && d.error) || 'שגיאה');
-    r.items = d.items; r.status = d.status; r.by = d.by; r.at = d.at;
-    _retEdit[r.id] = d.items.map(function (it) { return {have: !!it.have, wh: it.wh || ''}; });
-    _retRender(); _retPanel();
-    var m2 = document.getElementById('retMsg' + _retList.indexOf(r)); if (m2) m2.textContent = '✓ נשמר · ' + d.status;
+  if (miss) { alert(miss === 1 ? 'פריט אחד מסומן ✓ בלי מחסן קליטה. בחר מחסן לפני השליחה.' : miss + ' פריטים מסומנים ✓ בלי מחסן קליטה. בחר מחסן לפני השליחה.'); return; }
+  if (typeof XLSX === 'undefined') { alert('טוען את ספריית Excel… נסה שוב בעוד שנייה.'); return; }
+  var a = {}; try { a = JSON.parse(sessionStorage.getItem('bc_auth') || '{}'); } catch (e) {}
+  var who = a.name || a.agent || ((document.getElementById('agentSelect') || {}).value) || a.user || '', d = new Date(), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+  var stamp = p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  var b64; try { b64 = _retBuildXls(r, c, ed, stamp, who); } catch (e) { alert('לא הצלחתי לבנות את קובץ האקסל'); return; }
+  var fname = 'BConnect_Return_' + c.name + '_' + (r.branch || '') + '_' + r.retNo + '_' + d.getDate() + '_' + (d.getMonth() + 1) + '_' + d.getFullYear() + '.xlsx';
+  if (btn) btn.disabled = true; if (msg) msg.textContent = 'שומר ושולח…';
+  _retPost({action: 'saveReturnSend', id: r.id, marks: ed, chainName: c.name, stamp: stamp, fname: fname, b64: b64}).then(function (res) {
+    if (!res || !res.ok) throw new Error((res && res.error) || 'שגיאה');
+    r.items = res.items; r.status = res.status; r.by = res.by; r.at = res.at;
+    _retEdit[r.id] = res.items.map(function (it) { return {have: !!it.have, wh: it.wh || ''}; });
+    _retRender(); _retDocPage();
+    var m2 = document.getElementById('retMsg');
+    if (m2) m2.textContent = res.test
+      ? (res.mailed ? '🧪 ניסיון: נשלח אל ' + (res.to || '') + ' · התעודה לא נסגרה באמת' : '🧪 ניסיון · ⚠️ המייל לא נשלח: ' + (res.mailError || ''))
+      : (res.mailed ? '✓ נשמר ונשלח למעיין · ' + res.status : '✓ נשמר · ⚠️ המייל לא נשלח: ' + (res.mailError || ''));
   }).catch(function (e) { if (btn) btn.disabled = false; if (msg) msg.textContent = '✗ לא נשמר: ' + e.message; });
 }
 /* סיבוב "סטנד על ציר": הדף הנוכחי מסתובב 90° והחדש נכנס מהצד השני */
@@ -1677,7 +1773,7 @@ function _retFlip(fromId, toId, dir) {
 function _retOpen() { _retRender(); _retFlip('home', 'returns', 1); _retLoad(false); }
 function _retClose() { _retFlip('returns', 'home', -1); }
 (function () {
-  var x0 = null, y0 = 0, t0 = 0;
+  var x0 = null, y0 = 0, t0 = 0, PAGES = {'page-home': 1, 'page-returns': 1, 'page-ret-chain': 1, 'page-ret-doc': 1};
   function _skip(el) {
     for (; el && el !== document.body; el = el.parentElement) {
       var tn = el.tagName;
@@ -1694,7 +1790,7 @@ function _retClose() { _retFlip('returns', 'home', -1); }
     x0 = null;
     if (e.touches.length !== 1) return;
     var act = document.querySelector('.page.active');
-    if (!act || (act.id !== 'page-home' && act.id !== 'page-returns')) return;
+    if (!act || !PAGES[act.id]) return;
     if (typeof _isAgentOrAdmin === 'function' && !_isAgentOrAdmin()) return;
     if (_skip(e.target)) return;
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
@@ -1705,8 +1801,10 @@ function _retClose() { _retFlip('returns', 'home', -1); }
     x0 = null;
     if (Date.now() - t0 > 800 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
     var act = document.querySelector('.page.active'); if (!act) return;
-    if (act.id === 'page-home' && dx > 0) _retOpen();          // החלקה ימינה → דף ההחזרות
-    else if (act.id === 'page-returns' && dx < 0) _retClose(); // החלקה שמאלה → חזרה הביתה
+    if (act.id === 'page-home' && dx > 0) _retOpen();              // החלקה ימינה → דף ההחזרות
+    else if (dx < 0 && act.id === 'page-returns') _retClose();     // החלקה שמאלה → שלב אחד אחורה
+    else if (dx < 0 && act.id === 'page-ret-chain') _retGo('returns');
+    else if (dx < 0 && act.id === 'page-ret-doc') _retGo('ret-chain');
   }, {passive: true});
 })();
 </script>
@@ -25371,6 +25469,8 @@ function _agingApi(action, params) {
 function _agingSyncBtn() {
   var b = document.getElementById('agingHomeBtn');
   if (b) b.style.display = _agingIsStaff() ? '' : 'none';
+  var rb = document.getElementById('retHomeBtn');   // דף ההחזרות — כפתור למחשב בלבד (בטלפון: החלקה ימינה)
+  if (rb) rb.style.display = _agingIsStaff() ? '' : 'none';
 }
 
 function _agingCloseCard() {
