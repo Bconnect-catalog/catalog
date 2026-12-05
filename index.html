@@ -1680,7 +1680,7 @@ var RET_CHAINS = [
   {id:'officedepot', logo:'img/chains/officedepot.webp', name:'אופיס דיפו'},
   {id:'private', name:'👤 לקוחות פרטיים', private:true}   // מתנהל במתכונת אחרת — ייבנה בנפרד
 ];
-var RET_WH = [{id:'20', t:'מחסן 20 — ראשי'}, {id:'113', t:'מחסן 113 — קומה 6'}, {id:'300', t:'מחסן 300 — פגומים'}];
+var RET_WH = [{id:'20', t:'מחסן 20 — ראשי'}, {id:'113', t:'מחסן 113 — קומה 6'}, {id:'113*', t:'מחסן 113* — תקין, אריזה פגומה'}, {id:'300', t:'מחסן 300 — פגומים'}];
 var RET_ST = {OPEN:'פתוח', COLL:'נאסף מהסניף', DELIV:'נמסר במחסן', COURIER:'נשלח בשליח', CLOSED:'נסגרה'};
 var _retData = null, _retLoading = false, _retErr = '', _retSel = null, _retDocId = null, _retEdit = {}, _retList = [], _retBr = null, _retBrList = [],
     _retAll = false, _retAgent = null, _retTest = false, _retColl = {}, _retDlv = {}, _retNew = null, _retWb = null, _retSaved = {}, _retDlvTab = 'wait', _retQ = '', _retNoteEd = {}, _retDirty = {}, _retNoteDirty = {}, _retSaving = false;
@@ -2459,50 +2459,73 @@ function _retPrivFilesList() {
   var w = document.getElementById('retPFiles'); if (!w || !_retNew) return;
   w.innerHTML = (_retNew.files || []).map(function (f, i) { return '<span>📎 ' + _retEsc(f.name) + '<button type="button" aria-label="הסר את ' + _retEsc(f.name) + '" onclick="_retNew.files.splice(' + i + ',1);_retPrivFilesList()">✕</button></span>'; }).join('');
 }
-/* PDF "תעודת החזרה" — במבנה של הצעת המחיר: תמונה, פריט, ברקוד, כמות, מחיר, סה"כ, מחסן */
+/* תעודת החזרה ללקוח פרטי (מבנה מרקו 05/12/26) — מספר = מספר לקוח + יום + חודש + שנה (299790 · 5 · 12 · 26 → 29979051226);
+   תעודה נוספת לאותו לקוח באותו יום מקבלת -2, -3. ללקוח: סטטוס מוצר במקום מחסן, בלי "נמסר ע"י". לרכזת (אקסל): מחסן/סטטוס + נמסר ע"י. */
+var RET_WH_STATUS = {'113': 'תקין/חדש', '113*': 'מוצר תקין - אריזה פגומה', '300': 'פגום', '20': 'חדש למכירה'};
+function _retWhStatus(wh) { return RET_WH_STATUS[wh] || ''; }
+function _retDocNum(r) {
+  var d = String(r.collectedAt || r.docDate || r.at || '').slice(0, 10).split('-');
+  if (d.length < 3) return String(r.custNum || '');
+  var base = String(r.custNum || '').replace(/\D/g, '') + String(Number(d[2])) + d[1] + d[0].slice(2);
+  var same = (_retData || []).filter(function (x) { return x.chain === 'private' && x.custNum === r.custNum && String(x.collectedAt || '').slice(0, 10) === String(r.collectedAt || '').slice(0, 10); })
+    .map(function (x) { return x.id; }).sort();
+  var k = same.indexOf(r.id);
+  return base + (k > 0 ? '-' + (k + 1) : '');
+}
+function _retPrivInfo(r, xls) {
+  return [['שם לקוח', r.branch], ['מספר לקוח', r.custNum || '-'], [xls ? 'תאריך ושעת איסוף מהלקוח' : 'תאריך ושעת מסירה', _retFmtDT(r.collectedAt || r.doneAt)], ['שם הסוכן', r.agent || '-'], ['תעודת לקוח', r.retNo || '-']];
+}
+var RET_LOGO = 'vendor/bconnect_logo_official.png';   // הלוגו הרשמי (B כחולה, השאר שחור)
+function _retLogoData() {
+  return fetch(RET_LOGO).then(function (x) { return x.blob(); }).then(function (b) {
+    return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = function () { ok(RET_LOGO); }; fr.readAsDataURL(b); });
+  }).catch(function () { return RET_LOGO; });
+}
 function _retPrivPdf(r) {
-  return new Promise(function (resolve, reject) {
-    if (!window.jspdf || !window.jspdf.jsPDF || typeof html2canvas === 'undefined') { reject(new Error('ספריית ה-PDF עוד נטענת — נסה שוב בעוד שנייה')); return; }
-    var E = _retEsc, rows = '', t = _retPrivTot(r.items);
+  if (!window.jspdf || !window.jspdf.jsPDF || typeof html2canvas === 'undefined') return Promise.reject(new Error('ספריית ה-PDF עוד נטענת — נסה שוב בעוד שנייה'));
+  return _retLogoData().then(function (logo) { return new Promise(function (resolve, reject) {
+    var E = _retEsc, rows = '', t = _retPrivTot(r.items), no = _retDocNum(r);
     (r.items || []).forEach(function (it, k) {
       var p = it.bc ? _retProdByBc(it.bc) : null, img = '';
       try { img = p ? (getGlobalImg(p) || (p.images && p.images[0]) || p.img || '') : ''; } catch (e) {}
       var q = Number(it.qty) || 0, pr = Number(it.price) || 0;
       rows += '<tr><td class="c">' + (k + 1) + '</td><td class="c">' + (img ? '<img class="thumb" src="' + img + '">' : '') + '</td>' +
         '<td class="r">' + E(it.desc || (p ? _retProdName(p) : '')) + '</td><td class="c bc">' + E(it.bc || '') + '</td><td class="c">' + q + '</td>' +
-        '<td class="c">₪' + _retMoney(pr) + '</td><td class="c">₪' + _retMoney(pr * q) + '</td><td class="c">' + E(_retWhName(it.wh) || '—') + '</td></tr>';
+        '<td class="c">₪' + _retMoney(pr) + '</td><td class="c">₪' + _retMoney(pr * q) + '</td><td class="c">' + E(_retWhStatus(it.wh) || '—') + '</td></tr>';
     });
-    var logo = (document.getElementById('splashLogo') || {}).src || '', when = _retFmtDT(r.collectedAt || r.doneAt);
-    var html = '<div class="hd">' + (logo ? '<img src="' + logo + '" class="logo">' : '<div></div>') +
-      '<div class="ttl"><div class="t1">תעודת החזרה</div><div class="t2">BConnect Technologies Ltd</div></div></div>' +
-      '<div class="info"><span>לקוח: <b>' + E(r.branch) + '</b></span><span>מספר לקוח: <b>' + E(r.custNum || '-') + '</b></span><span>סוכן: <b>' + E(r.agent || '-') + '</b></span>' +
-      '<span>תאריך ושעת מסירה: <b>' + E(when) + '</b></span>' + (r.retNo ? '<span>תעודת לקוח: <b>' + E(r.retNo) + '</b></span>' : '') + '</div>' +
-      '<table><thead><tr><th>#</th><th>תמונה</th><th>שם פריט</th><th>ברקוד</th><th>כמות</th><th>מחיר ליחידה</th><th>סה"כ</th><th>מחסן</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-      '<div class="tot"><span>סה"כ כמות: <b>' + t.qty + '</b></span><span>סה"כ לפני מע"מ: <b>₪' + _retMoney(t.sum) + '</b></span><span class="big">סה"כ כולל מע"מ 18%: <b>₪' + _retMoney(t.sum * 1.18) + '</b></span></div>' +
+    var foot = '<tr class="ft"><td colspan="3" class="e"></td><td class="lb ql">סה"כ כמות</td><td class="c b">' + t.qty + '</td><td class="lb">סה"כ ללא מע"מ</td><td class="c b">₪' + _retMoney(t.sum) + '</td><td class="e"></td></tr>' +
+      '<tr class="ft"><td colspan="5" class="e"></td><td class="lb">סה"כ מע"מ 18%</td><td class="c b">₪' + _retMoney(t.sum * 0.18) + '</td><td class="e"></td></tr>' +
+      '<tr class="ft big"><td colspan="5" class="e"></td><td class="lb">סה"כ כולל מע"מ</td><td class="c b">₪' + _retMoney(t.sum * 1.18) + '</td><td class="e"></td></tr>';
+    var html = '<div class="hd"><div class="inf">' + _retPrivInfo(r).map(function (x) { return '<div>' + x[0] + ': ' + E(x[1]) + '</div>'; }).join('') + '</div>' +
+      '<div class="ttl">תעודת החזרה מספר: <span>' + E(no) + '</span></div>' +
+      '<div class="lg"><img src="' + logo + '"></div></div>' +
+      '<table><thead><tr><th>#</th><th>תמונה</th><th>שם פריט</th><th>ברקוד</th><th>כמות</th><th>מחיר ליחידה</th><th>סה"כ</th><th>סטטוס מוצר</th></tr></thead><tbody>' + rows + foot + '</tbody></table>' +
       (r.note ? '<div class="nt">הערה: ' + E(r.note) + '</div>' : '') +
       '<div class="red">המחירים הסופיים ייקבעו בהתאם לחיוב בחשבונית המכירה.</div>' +
-      '<div class="sig">נמסר ע"י <b>' + E(r.collectedBy || r.doneBy || _retWhoAmI()) + '</b> · ' + E(when) + '</div>';
+      '<div class="crd">חשבונית זיכוי תונפק ותשלח אליך ע"י הסוכן רק לאחר קליטת ההחזרה בביקונקט</div>';
     var holder = document.createElement('div'); holder.id = 'bcRetPdfHolder';
     var S = '#bcRetPdfHolder';
-    holder.innerHTML = '<style>' + S + '{position:absolute;left:-99999px;top:0;width:780px;background:#fff;color:#111;direction:rtl;font-family:Arial,"Segoe UI",sans-serif;padding:26px;box-sizing:border-box}' +
-      S + ' .hd{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #c0392b;padding-bottom:12px;margin-bottom:14px}' + S + ' .logo{height:56px;object-fit:contain}' +
-      S + ' .ttl{text-align:left}' + S + ' .t1{font-size:26px;font-weight:800;color:#c0392b}' + S + ' .t2{font-size:12px;color:#888}' +
-      S + ' .info{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:#333;background:#fdf1ef;border-radius:8px;padding:9px 12px;margin-bottom:12px}' +
+    holder.innerHTML = '<style>' + S + '{position:absolute;left:-99999px;top:0;width:780px;background:#fff;color:#111;direction:rtl;font-family:Arial,"Segoe UI",sans-serif;padding:10px 26px 26px;box-sizing:border-box}' +
+      S + ' .hd{display:flex;align-items:stretch;gap:12px;border-bottom:3px solid #c0392b;padding-bottom:8px;margin-bottom:14px}' +
+      S + ' .inf{flex:1;font-size:12.5px;line-height:1.75;color:#111;font-weight:400;margin-bottom:22px}' +
+      S + ' .ttl{flex:1.25;align-self:flex-end;text-align:center;font-size:21px;font-weight:400;color:#111;white-space:nowrap}' + S + ' .ttl span{color:#ff0000;direction:ltr;unicode-bidi:isolate}' +
+      S + ' .lg{flex:1;text-align:left}' + S + ' .lg img{height:54px;object-fit:contain}' +
       S + ' table{width:100%;border-collapse:collapse;font-size:11.5px}' + S + ' thead th{background:#2c2c3a;color:#fff;padding:7px 5px;font-weight:700;border:1px solid #2c2c3a}' +
       S + ' tbody td{border:1px solid #ddd;padding:5px;vertical-align:middle}' + S + ' tbody tr:nth-child(even){background:#faf9ff}' +
-      S + ' .c{text-align:center}' + S + ' .r{text-align:right}' + S + ' .bc{font-size:10px;color:#666;direction:ltr}' + S + ' .thumb{width:46px;height:46px;object-fit:contain;background:#fff}' +
-      S + ' .tot{display:flex;justify-content:flex-end;gap:18px;font-size:13px;margin:14px 2px;padding-top:10px;border-top:2px solid #eee}' + S + ' .tot .big{color:#c0392b;font-size:15px}' +
-      S + ' .nt{font-size:12.5px;margin:6px 2px}' + S + ' .red{color:#c0392b;font-weight:700;font-size:13px;margin:10px 2px}' + S + ' .sig{margin-top:10px;font-size:12px}</style>' + html;
+      S + ' tr.ft td{background:#fff;border:1px solid #ddd}' + S + ' tr.ft td.e{border:none;background:#fff}' + S + ' tr.ft .lb{text-align:right;font-weight:700;background:#f3f1fa;white-space:nowrap}' +
+      S + ' tr.ft .b{font-weight:800}' + S + ' tr.ft .ql{text-align:left}' + S + ' tr.big td.lb,' + S + ' tr.big td.b{color:#ff0000;font-size:13px;background:#fdf1ef}' +
+      S + ' .c{text-align:center}' + S + ' .r{text-align:right}' + S + ' .bc{font-size:10px;color:#111;direction:ltr}' + S + ' .thumb{width:46px;height:46px;object-fit:contain;background:#fff}' +
+      S + ' .nt{font-size:12.5px;margin:12px 2px 0}' + S + ' .red{color:#ff0000;font-weight:700;font-size:13px;margin:12px 2px 4px}' + S + ' .crd{font-weight:700;font-size:13px;margin:0 2px}</style>' + html;
     document.body.appendChild(holder);
     html2canvas(holder, {scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false}).then(function (canvas) {
       holder.remove();
       var pdf = new window.jspdf.jsPDF('p', 'mm', 'a4'), pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), m = 8;
       var iw = pw - m * 2, ih = canvas.height * iw / canvas.width, ch = ph - m * 2, pages = Math.max(1, Math.ceil((ih - 0.05) / ch)), data = canvas.toDataURL('image/jpeg', 0.85);
       for (var pg = 0; pg < pages; pg++) { if (pg) pdf.addPage(); pdf.addImage(data, 'JPEG', m, m - pg * ch, iw, ih, 'rimg', 'FAST'); }
-      var fn = ('תעודת החזרה ' + r.branch + ' ' + (r.retNo || String(r.collectedAt || r.doneAt || '').slice(0, 10))).replace(/[\\\/:*?"<>|]/g, '_') + '.pdf';
+      var fn = ('תעודת החזרה ' + no + ' ' + r.branch).replace(/[\\\/:*?"<>|]/g, '_') + '.pdf';
       resolve({blob: pdf.output('blob'), b64: String(pdf.output('datauristring')).split(',')[1], name: fn});
     }).catch(function (e) { holder.remove(); reject(e); });
-  });
+  }); });
 }
 function _retDlBlob(blob, fn) { var u = URL.createObjectURL(blob), l = document.createElement('a'); l.href = u; l.download = fn; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); }
 function _retPrivPdfDl() {
@@ -2589,44 +2612,50 @@ function _retPrivXlsDl() {
   var b64; try { b64 = _retBuildPrivXls(r); } catch (e) { alert('לא הצלחתי לבנות את קובץ האקסל'); return; }
   var bin = atob(b64), u8 = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
   _retDlBlob(new Blob([u8], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),
-    ('החזרה ' + r.branch + ' ' + (r.retNo || String(r.collectedAt || '').slice(0, 10))).replace(/[\\\/:*?"<>|]/g, '_') + '.xlsx');
+    ('תעודת החזרה ' + _retDocNum(r) + ' ' + r.branch).replace(/[\\\/:*?"<>|]/g, '_') + '.xlsx');
 }
-/* אקסל לרכזת — במבנה של אקסל ההחזרה מהרשתות, עם כותרת כמו ב-PDF ועם מחירים */
+/* אקסל לרכזת — אותו מבנה כמו ה-PDF, אבל עם מחסן/סטטוס (מספר המחסן בלבד) ושורת "נמסר ע"י" */
 function _retBuildPrivXls(r, extra) {
   var wb = XLSX.utils.book_new(), ws = {}; ws['!merges'] = [];
-  function sc(R, C, v, bold, sz, color, h, fill) {
+  function sc(R, C, v, bold, sz, color, h, fill, z) {
     var st = {alignment: {horizontal: h || 'right', vertical: 'center', wrapText: true, readingOrder: 2}, font: {sz: sz || 11}};
     if (bold) st.font.bold = true; if (color) st.font.color = {rgb: color};
     if (fill) st.fill = {fgColor: {rgb: fill}, patternType: 'solid'};
-    ws[XLSX.utils.encode_cell({r: R, c: C})] = {t: typeof v === 'number' ? 'n' : 's', v: v, s: st};
+    var c = {t: typeof v === 'number' ? 'n' : 's', v: v, s: st}; if (z) c.z = z;
+    ws[XLSX.utils.encode_cell({r: R, c: C})] = c;
   }
-  function merge(R) { ws['!merges'].push({s: {r: R, c: 0}, e: {r: R, c: 6}}); }
-  var R = 0, t = _retPrivTot(r.items);
-  sc(R, 0, 'תעודת החזרה', true, 16, 'FFC0392B'); merge(R); R++;
+  function merge(R, a, b) { ws['!merges'].push({s: {r: R, c: a || 0}, e: {r: R, c: b === undefined ? 6 : b}}); }
+  var R = 0, t = _retPrivTot(r.items), M = '#,##0.00';
+  sc(R, 0, 'תעודת החזרה מספר: ' + _retDocNum(r), true, 16, 'FFFF0000', 'center'); merge(R); R++;
   sc(R, 0, ''); merge(R); R++;
-  ['לקוח: ' + r.branch, 'מספר לקוח: ' + (r.custNum || '-'), 'סוכן: ' + (r.agent || '-'), 'תאריך ושעת מסירה: ' + _retFmtDT(r.collectedAt || r.doneAt) + ' ע"י ' + (r.collectedBy || r.doneBy || '')]
-    .concat(r.retNo ? ['תעודת לקוח: ' + r.retNo] : []).concat(r.note ? ['הערה: ' + r.note] : []).concat(extra || []).forEach(function (x) { sc(R, 0, x); merge(R); R++; });
+  _retPrivInfo(r, true).forEach(function (x) { sc(R, 0, x[0] + ': ' + x[1]); merge(R); R++; });
+  if (r.note) { sc(R, 0, 'הערה: ' + r.note); merge(R); R++; }
   sc(R, 0, ''); merge(R); R++;
-  ['#', 'שם פריט', 'כמות', 'ברקוד', 'מחיר ליחידה', 'סה"כ', 'מחסן קליטה'].forEach(function (x, C) { sc(R, C, x, true, 11, 'FFFFFFFF', 'right', 'FF2C2C2C'); }); R++;
+  ['#', 'שם פריט', 'כמות', 'ברקוד', 'מחיר ליחידה', 'סה"כ', 'מחסן/סטטוס'].forEach(function (x, C) { sc(R, C, x, true, 11, 'FFFFFFFF', 'center', 'FF2C2C2C'); }); R++;
   (r.items || []).forEach(function (it, k) {
     var q = Number(it.qty) || 0, pr = Number(it.price) || 0;
     sc(R, 0, k + 1, false, 11, null, 'center');
     sc(R, 1, it.desc || '');
     sc(R, 2, q, false, 11, null, 'center');
-    ws[XLSX.utils.encode_cell({r: R, c: 3})] = {t: 's', v: String(it.bc || ''), s: {font: {sz: 10}, alignment: {horizontal: 'center', readingOrder: 2}}};
-    ws[XLSX.utils.encode_cell({r: R, c: 4})] = {t: 'n', v: pr, z: '#,##0.00', s: {alignment: {horizontal: 'center'}}};
-    ws[XLSX.utils.encode_cell({r: R, c: 5})] = {t: 'n', v: Math.round(pr * q * 100) / 100, z: '#,##0.00', s: {alignment: {horizontal: 'center'}}};
-    sc(R, 6, _retWhName(it.wh), false, 11, null, 'right');
+    sc(R, 3, String(it.bc || ''), false, 10, null, 'center');
+    sc(R, 4, pr, false, 11, null, 'center', null, M);
+    sc(R, 5, Math.round(pr * q * 100) / 100, false, 11, null, 'center', null, M);
+    sc(R, 6, (it.wh || '') + (_retWhStatus(it.wh) ? ' - ' + _retWhStatus(it.wh) : ''));
     R++;
   });
+  var F = 'FFF3F1FA';
+  sc(R, 1, 'סה"כ כמות', true, 11, null, 'right', F); sc(R, 2, t.qty, true, 11, null, 'center', F);
+  sc(R, 6, 'סה"כ ללא מע"מ', true, 11, null, 'left', F); sc(R, 5, Math.round(t.sum * 100) / 100, true, 11, null, 'center', F, M); R++;
+  sc(R, 6, 'סה"כ מע"מ 18%', true, 11, null, 'left', F); sc(R, 5, Math.round(t.sum * 18) / 100, true, 11, null, 'center', F, M); R++;
+  sc(R, 6, 'סה"כ כולל מע"מ', true, 12, 'FFFF0000', 'left', 'FFFDF1EF'); sc(R, 5, Math.round(t.sum * 118) / 100, true, 12, 'FFFF0000', 'center', 'FFFDF1EF', M); R++;
   sc(R, 0, ''); merge(R); R++;
-  sc(R, 0, 'סה"כ כמות: ' + t.qty, true); merge(R); R++;
-  sc(R, 0, 'סה"כ לפני מע"מ: ₪' + _retMoney(t.sum), true); merge(R); R++;
-  sc(R, 0, 'סה"כ כולל מע"מ 18%: ₪' + _retMoney(t.sum * 1.18), true, 12, 'FFC0392B'); merge(R); R++;
+  sc(R, 0, 'נמסר למחסן ע"י ' + (r.collectedBy || r.agent || '') + ' · ' + _retFmtDT(r.collectedAt || r.doneAt), true); merge(R); R++;
+  (extra || []).forEach(function (x) { sc(R, 0, x, true); merge(R); R++; });
   sc(R, 0, ''); merge(R); R++;
   sc(R, 0, 'המחירים הסופיים ייקבעו בהתאם לחיוב בחשבונית המכירה.', true, 11, 'FFFF0000'); merge(R); R++;
+  sc(R, 0, 'נא לשלוח לי חשבונית זיכוי בסיום קליטת ההחזרה', true); merge(R); R++;
   ws['!ref'] = XLSX.utils.encode_range({s: {r: 0, c: 0}, e: {r: R, c: 6}});
-  ws['!cols'] = [{wch: 3.5}, {wch: 42}, {wch: 6}, {wch: 16}, {wch: 12}, {wch: 12}, {wch: 20}];
+  ws['!cols'] = [{wch: 3.5}, {wch: 42}, {wch: 9}, {wch: 16}, {wch: 15}, {wch: 13}, {wch: 30}];
   ws['!sheetView'] = {rightToLeft: true};
   ws['!protect'] = {password: 'bc-xlsx-lock-2026', sheet: true, selectLockedCells: false, selectUnlockedCells: false};
   XLSX.utils.book_append_sheet(wb, ws, 'תעודת החזרה');
