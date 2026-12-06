@@ -1589,7 +1589,8 @@ var BC_AUTH_TTL_DAYS = 7;
 .ret-ask{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
 .ret-ask>div{max-width:380px;width:100%;background:#16233a;border:1px solid #f0a020;border-radius:16px;padding:18px;color:#eaf6ff;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.6)}
 .ret-ask h3{margin:0 0 8px;color:#ffc24a;font-size:1.02rem}
-.ret-ask .ret-ask-b{display:flex;gap:10px;justify-content:flex-start;margin-top:14px}
+.ret-ask .ret-dupnote{color:#f59e0b;font-size:.78rem;font-weight:700;padding:2px 4px 6px}
+.ret-ask-b{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-start;margin-top:14px}
 .ret-ask button{font:inherit;font-weight:800;border-radius:10px;padding:8px 18px;cursor:pointer;border:1px solid rgba(159,180,204,.6);background:transparent;color:#eaf6ff}
 .ret-ask button.ok{background:#22b573;border-color:#22b573;color:#fff}
 .ret-next .ret-save{margin-top:8px}
@@ -1693,7 +1694,7 @@ function _retEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, func
 function _retChain(id) { return RET_CHAINS.filter(function (x) { return x.id === id; })[0]; }
 function _retAuth() { try { return JSON.parse(sessionStorage.getItem('bc_auth') || '{}'); } catch (e) { return {}; } }
 function _retWhoAmI() { var a = _retAuth(); return a.name || a.agent || ((document.getElementById('agentSelect') || {}).value) || a.user || ''; }
-/* מנהלים (ומנהל המערכת) מקבלים את כל ההחזרות ובוחרים סוכן או "כולם"; ברירת המחדל — ההחזרות שלי, אם יש */
+/* מנהלים (ומנהל המערכת) מקבלים את כל ההחזרות ובוחרים סוכן או "כולם"; ברירת המחדל — תמיד ההחזרות שלי */
 function _retIsMe(tag) {
   var a = _retAuth(), g = String(tag || '').trim().toLowerCase(); if (!g) return false;
   return [a.user, a.name, a.agent].some(function (t) {
@@ -1702,12 +1703,19 @@ function _retIsMe(tag) {
 }
 function _retAgents() {
   var s = {}; (_retData || []).forEach(function (r) { if (r.agent) s[r.agent] = 1; });
+  if (_retAgent && !s[_retAgent]) s[_retAgent] = 1;   // אני ברשימה גם כשאין לי כרגע החזרות
   return Object.keys(s).sort(function (x, y) { return x.localeCompare(y, 'he'); });
 }
 function _retVis() {
   var d = _retData || [];
   if (!_retAll) return d;
-  if (_retAgent === null) { var me = _retAgents().filter(_retIsMe)[0]; _retAgent = me || ''; }
+  // ברירת מחדל (מרקו 06/12): תמיד אני קודם, לא "כל הסוכנים". נקבע רק אחרי שהנתונים נטענו — אחרת נתקע על "כולם"
+  if (_retAgent === null) {
+    if (!d.length) return d;
+    var me = _retAgents().filter(_retIsMe)[0];
+    if (!me) { var a = _retAuth(); if (a.role === 'admin') me = String(a.agent || a.name || '').trim(); }   // מנהלים בלי החזרות משלהם — נשאר "כולם"
+    _retAgent = me || '';
+  }
   return _retAgent ? d.filter(function (r) { return r.agent === _retAgent; }) : d;
 }
 function _retAgentBar() {
@@ -1942,12 +1950,14 @@ function _retDocPage() {
   b.innerHTML = h;
 }
 /* "נאסף מהסניף" כשחלק מהפריטים לא סומנו — הודעה ואישור */
-function _retAsk(title, text, okLbl, onOk, onCancel) {
+function _retAsk(title, text, okLbl, onOk, onCancel, alt) {   // alt = {lbl, fn} — כפתור שלישי (לא חובה)
   var o = document.createElement('div'); o.className = 'ret-ask'; o.setAttribute('role', 'alertdialog'); o.setAttribute('aria-modal', 'true');
-  o.innerHTML = '<div><h3>' + _retEsc(title) + '</h3><div>' + text + '</div><div class="ret-ask-b"><button type="button" class="ok">' + _retEsc(okLbl) + '</button><button type="button">ביטול</button></div></div>';
+  o.innerHTML = '<div><h3>' + _retEsc(title) + '</h3><div>' + text + '</div><div class="ret-ask-b"><button type="button" class="ok">' + _retEsc(okLbl) + '</button>' +
+    (alt ? '<button type="button" class="ok">' + _retEsc(alt.lbl) + '</button>' : '') + '<button type="button">ביטול</button></div></div>';
   var bs = o.querySelectorAll('button');
   function close(f) { o.remove(); if (f) f(); }
-  bs[0].onclick = function () { close(onOk); }; bs[1].onclick = function () { close(onCancel); };
+  bs[0].onclick = function () { close(onOk); }; bs[bs.length - 1].onclick = function () { close(onCancel); };
+  if (alt) bs[1].onclick = function () { close(alt.fn); };
   o.onclick = function (e) { if (e.target === o) close(onCancel); };
   document.body.appendChild(o); bs[0].focus();
 }
@@ -2272,20 +2282,58 @@ function _retNewSug() {
   s.innerHTML = L.map(function (p, i) { return '<button type="button" data-i="' + i + '">' + (p.tag ? '<small>' + _retEsc(p.tag) + ' →</small> ' : '') + _retEsc(p.desc || '(לא בקטלוג)') + (p.bc ? ' <small>· ' + _retEsc(p.bc) + '</small>' : '') + '</button>'; }).join('');
   [].forEach.call(s.querySelectorAll('button'), function (btn) { btn.onclick = function () { _retNewAdd(L[+btn.dataset.i]); _retNew.q = ''; var q = document.getElementById('retNQ'); if (q) { q.value = ''; q.focus(); } _retNewSug(); }; });
 }
+/* אותו פריט יכול לחזור גם תקין וגם פגום (מרקו 06/12/26): פריט שכבר ברשימה — בחירה בין +1 לשורה הקיימת
+   לבין שורה נוספת, שמותרת רק למחסן שונה (נאכף בבחירת המחסן ובשמירה). גם בסריקה. */
+function _retNewPush(p, wh, dup) {
+  var it = {bc: p.bc || '', sku: p.sku || '', desc: p.desc || '', qty: 1, wh: wh || ''};
+  if (dup) it.dup = true;
+  if (_retNew.chain === 'private') _retPriceFill(it);
+  _retNew.items.push(it); _retNewItems();
+}
 function _retNewAdd(p) {
-  var ex = p.bc && _retNew.items.filter(function (it) { return it.bc === p.bc; })[0];
-  if (ex) ex.qty++; else { var it = {bc: p.bc || '', sku: p.sku || '', desc: p.desc || '', qty: 1, wh: _retNew.whAll || ''}; if (_retNew.chain === 'private') _retPriceFill(it); _retNew.items.push(it); }
-  _retNewItems();
+  var same = p.bc ? _retNew.items.filter(function (it) { return it.bc === p.bc; }) : [];
+  if (!same.length) { _retNewPush(p, _retNew.whAll || ''); return; }
+  var used = same.map(function (it) { return it.wh; }).filter(Boolean);
+  _retAsk('הפריט כבר ברשימה',
+    '<b>' + _retEsc(p.desc || same[0].desc || p.bc) + '</b> כבר נמצא בתעודה' + (used.length ? ' (מחסן ' + _retEsc(used.join(', ')) + ')' : '') + '.<br>' +
+    'אפשר להוסיף יחידה לשורה הקיימת, או להוסיף אותו שוב בשורה נפרדת — רק למחסן שונה (למשל תקין ופגום).',
+    '+1 לשורה הקיימת', function () { same[same.length - 1].qty = (Number(same[same.length - 1].qty) || 0) + 1; _retNewItems(); },
+    null, {lbl: '➕ שורה למחסן אחר', fn: function () { _retNewPush(p, '', true); }});
+}
+function _retDupNote(it) { return it.dup ? '⚠️ הפריט כבר ברשימה — ניתן להוסיף אותו רק למחסן שונה' : ''; }
+/* שמירה: אותו ברקוד פעמיים עם אותו מחסן — אסור (צריך לאחד לשורה אחת או לבחור מחסן אחר) */
+function _retDupWh(items) {
+  var seen = {}, bad = '';
+  (items || []).forEach(function (it) { var bc = String(it.bc || '').trim(); if (!bc || !it.wh || bad) return; var k = bc + '|' + it.wh; if (seen[k]) bad = it.desc || bc; seen[k] = 1; });
+  return bad ? 'הפריט "' + bad + '" מופיע פעמיים עם אותו מחסן.\nאפשר להכניס אותו פריט שוב רק למחסן שונה — אחד את השורות או בחר מחסן אחר.' : '';
 }
 function _retNewScan() { if (typeof openBarcodeScanner === 'function') openBarcodeScanner(); }
 function _retScanned(code) {
   if (!_retNew) return;
   var p = _retProdByBc(code);
   if (!p && _retNew.chain === 'machsanei' && _retSkuMap && _retSkuMap[code]) { var bc = _retSkuMap[code]; _retNewAdd({bc: bc, sku: code, desc: (_retProdByBc(bc) ? _retProdName(_retProdByBc(bc)) : '')}); return; }
-  _retNewAdd({bc: code, desc: p ? _retProdName(p) : ''});
-  if (!p) alert('הברקוד ' + code + ' לא נמצא בקטלוג — נוסף עם תיאור ריק, השלם את התיאור.');
+  if (p) { _retNewAdd({bc: code, desc: _retProdName(p)}); return; }
+  // מוצר שלא בקטלוג (מרקו 06/12/26): הודעה בתוך הדף, והברקוד נכנס לתא הברקוד בלבד — התיאור נשאר להשלמה
+  _retInfo('המוצר לא קיים בקטלוג', 'הברקוד <b dir="ltr">' + _retEsc(code) + '</b> לא נמצא בקטלוג.<br>הוא יתווסף לתא הברקוד בתעודת ההחזרה בלבד — השלם את תיאור הפריט.',
+    function () {
+      var had = _retNew.items.some(function (it) { return it.bc === code; });
+      _retNewAdd({bc: code, desc: ''});
+      if (had) return;   // כבר ברשימה — חלון הבחירה (+1 / שורה למחסן אחר) מטפל
+      var rows = document.querySelectorAll('#retNItems input[aria-label="תיאור"]'), f = rows[rows.length - 1]; if (f) f.focus();
+    });
 }
-function _retNewWhAll(v) { _retNew.whAll = v; if (v) _retNew.items.forEach(function (it) { it.wh = v; }); _retNewItems(); }
+function _retInfo(title, text, onOk) {   // הודעה בתוך הדף עם כפתור אחד
+  var o = document.createElement('div'); o.className = 'ret-ask'; o.setAttribute('role', 'alertdialog'); o.setAttribute('aria-modal', 'true');
+  o.innerHTML = '<div><h3>' + _retEsc(title) + '</h3><div>' + text + '</div><div class="ret-ask-b"><button type="button" class="ok">הבנתי</button></div></div>';
+  var b = o.querySelector('button'); b.onclick = function () { o.remove(); if (onOk) onOk(); };
+  document.body.appendChild(o); b.focus();
+}
+function _retNewWhAll(v) {
+  _retNew.whAll = v;
+  var seen = {};   // שורה כפולה של אותו פריט לא מקבלת את אותו מחסן — נשארת לבחירה ידנית
+  if (v) _retNew.items.forEach(function (it) { var bc = String(it.bc || '').trim(); if (bc && seen[bc]) { if (it.wh === v) it.wh = ''; return; } it.wh = v; if (bc) seen[bc] = 1; });
+  _retNewItems();
+}
 function _retNewItems() {
   var w = document.getElementById('retNItems'); if (!w) return;
   if (_retNew.chain === 'private') { _retPrivItems(w); return; }
@@ -2295,7 +2343,8 @@ function _retNewItems() {
       '<input aria-label="תיאור" placeholder="תיאור הפריט" value="' + _retEsc(it.desc) + '" oninput="_retNew.items[' + k + '].desc=this.value"></div>' +
       '<span>' + _retWhSel('_retNewSetWh(' + k + ',this)', it.wh || '', 'מחסן קליטה') + '</span>' +
       '<input type="number" min="1" aria-label="כמות" value="' + (it.qty || 1) + '" oninput="_retNew.items[' + k + '].qty=Math.max(1,parseInt(this.value)||1)">' +
-      '<button type="button" aria-label="הסר שורה" onclick="_retNew.items.splice(' + k + ',1);_retNewItems()">✕</button></div>';
+      '<button type="button" aria-label="הסר שורה" onclick="_retNew.items.splice(' + k + ',1);_retNewItems()">✕</button></div>' +
+      (it.dup ? '<div class="ret-dupnote">' + _retDupNote(it) + '</div>' : '');
   }).join('');
 }
 function _retCreate() {
@@ -2307,6 +2356,7 @@ function _retCreate() {
   var nw = items.filter(function (it) { return !it.wh; }).length;
   if (nw) { alert(nw === 1 ? 'לפריט אחד לא נבחר מחסן קליטה.' : 'ל-' + nw + ' פריטים לא נבחר מחסן קליטה.'); return; }
   if (_retWhMix(items.map(function (it) { return it.wh; }))) { alert(RET_WH20_MSG); return; }
+  var dupMsg = _retDupWh(items); if (dupMsg) { alert(dupMsg); return; }
   if (btn) btn.disabled = true; if (msg) msg.textContent = 'מקים…';
   _retPost({action: 'retCreate', chain: n.chain, branch: String(n.branch).trim(), retNo: String(n.retNo).trim(), docDate: n.date, items: items, note: n.note || '',
             agent: _retAll && _retAgent ? _retAgent : ''}).then(function (res) {
@@ -2421,7 +2471,7 @@ function _retPrivItems(w) {
       '<input type="number" min="0" step="0.01" inputmode="decimal" aria-label="מחיר ליחידה לפני מע&quot;מ" value="' + (it.price != null ? it.price : '') + '" onchange="_retPrivPrice(' + k + ',this.value)">' +
       '<input type="number" min="1" aria-label="כמות" value="' + (it.qty || 1) + '" onchange="_retNew.items[' + k + '].qty=Math.max(1,parseInt(this.value)||1);_retNewItems()">' +
       '<button type="button" aria-label="הסר שורה" onclick="_retNew.items.splice(' + k + ',1);_retNewItems()">✕</button>' +
-      '<div class="ret-psrc">' + _retEsc(it.src || '') + ' · סה"כ שורה <b>₪' + _retMoney((Number(it.price) || 0) * (Number(it.qty) || 0)) + '</b></div></div>';
+      '<div class="ret-psrc">' + (it.dup ? '<span class="ret-dupnote">' + _retDupNote(it) + '</span><br>' : '') + _retEsc(it.src || '') + ' · סה"כ שורה <b>₪' + _retMoney((Number(it.price) || 0) * (Number(it.qty) || 0)) + '</b></div></div>';
   }).join('') +
     '<div class="ret-ptot"><span>סה"כ כמות <b>' + t.qty + '</b></span><span>לפני מע"מ <b>₪' + _retMoney(t.sum) + '</b></span><span>כולל מע"מ <b>₪' + _retMoney(t.sum * 1.18) + '</b></span></div>';
 }
@@ -2541,6 +2591,7 @@ function _retPrivSave() {
   var nw = items.filter(function (it) { return !it.wh; }).length;
   if (nw) { alert(nw === 1 ? 'לפריט אחד לא נבחר מחסן קליטה.' : 'ל-' + nw + ' פריטים לא נבחר מחסן קליטה.'); return; }
   if (_retWhMix(items.map(function (it) { return it.wh; }))) { alert(RET_WH20_MSG); return; }
+  var dupMsg = _retDupWh(items); if (dupMsg) { alert(dupMsg); return; }
   var np = items.filter(function (it) { return !(Number(it.price) > 0); }).length;
   if (np && !confirm((np === 1 ? 'לפריט אחד אין מחיר' : 'ל-' + np + ' פריטים אין מחיר') + ' (₪0). לשמור בכל זאת?')) return;
   if (btn) btn.disabled = true; if (msg) msg.textContent = 'שומר…';
@@ -2558,6 +2609,10 @@ function _retWhMix(list) { var w = {}; (list || []).forEach(function (x) { if (x
 function _retNewSetWh(k, el) {
   var v = el.value, it = _retNew.items[k]; if (!it) return;
   if (v && _retWhMix(_retNew.items.map(function (x, i) { return i === k ? v : x.wh; }))) { alert(RET_WH20_MSG); el.value = it.wh || ''; return; }
+  var bc = String(it.bc || '').trim();
+  if (v && bc && _retNew.items.some(function (x, i) { return i !== k && String(x.bc || '').trim() === bc && x.wh === v; })) {
+    alert('הפריט כבר ברשימה עם מחסן ' + v + '.\nניתן להוסיף אותו שוב רק למחסן שונה.'); el.value = it.wh || ''; return;
+  }
   it.wh = v; el.className = 'ret-whsel' + (v ? ' on' : '') + (v === '300' ? ' w300' : '');
 }
 /* לקוח פרטי — "שמור" מייצר 2 קבצים: PDF ללקוח (💬 שלח ללקוח בוואטסאפ) ואקסל לרכזת ההחזרות,
@@ -14555,17 +14610,23 @@ function _startNativeDetector(video) {
     formats: ['ean_13','ean_8','code_128','code_39','upc_a','upc_e','itf','qr_code']
   });
   document.getElementById('scannerStatus').textContent = 'מכוון את הברקוד לתוך המסגרת';
+  // detect() אסינכרוני: בלי busy/done כמה זיהויים במקביל קראו ל-_onBarcodeFound פעמיים (כמות 2 בסריקה, 06/12/26)
+  var busy = false, done = false;
   function tick() {
+    if (done) return;
     if (!document.getElementById('scannerModal') ||
         document.getElementById('scannerModal').style.display === 'none') return;
-    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    if (!busy && video.readyState === video.HAVE_ENOUGH_DATA) {
+      busy = true;
       detector.detect(video).then(function(barcodes) {
+        busy = false;
+        if (done) return;
         if (barcodes.length > 0) {
+          done = true;
           closeBarcodeScanner();
           _onBarcodeFound(barcodes[0].rawValue);
-          return;
         }
-      }).catch(function(){});
+      }).catch(function(){ busy = false; });
     }
     window._scanRaf = requestAnimationFrame(tick);
   }
@@ -14617,6 +14678,9 @@ function closeBarcodeScanner() {
 
 function _onBarcodeFound(barcode) {
   var clean = (barcode || '').trim();
+  var _now = Date.now();   // אותו ברקוד פעמיים בתוך שנייה וחצי = זיהוי כפול של אותה סריקה
+  if (clean && clean === window._lastScanCode && _now - (window._lastScanAt || 0) < 1500) return;
+  window._lastScanCode = clean; window._lastScanAt = _now;
   var _ap = document.querySelector('.page.active');
   if (_ap && _ap.id === 'page-ret-new' && typeof _retScanned === 'function') { _retScanned(clean); return; }   // סריקה בתעודת החזרה חדשה
   var prod = ALL_PRODUCTS.find(function(p){ return p.barcode === clean || p.code === clean; });
