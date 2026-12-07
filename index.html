@@ -17959,6 +17959,12 @@ function _aiEnsureUi() {
     '#aiModal select{background:#08111f;color:#eaf6ff;border:1px solid #2a4a6d;border-radius:10px;padding:8px}' +
     '#aiModal .ai-go{flex:1;min-width:120px;padding:10px;border-radius:999px;border:1.4px solid rgba(45,212,214,.78);background:rgba(45,212,214,.18);color:#eaf6ff;font-weight:700;font-size:1rem;cursor:pointer}' +
     '#aiModal .ai-go:disabled{opacity:.5}' +
+    '#aiModal .ai-cam{position:relative;display:inline-flex;align-items:center;justify-content:center;width:42px;height:40px;border-radius:12px;border:1px solid #2a4a6d;background:#08111f;font-size:1.25rem;cursor:pointer}' +
+    '#aiModal .ai-cam:hover,#aiModal .ai-cam:focus-within{border-color:#2dd4d6}' +
+    '#aiModal #aiImgPrev{display:none;align-items:center;gap:8px;margin-top:8px;font-size:.8rem;color:#9db4d0}' +
+    '#aiModal #aiImgPrev img{height:56px;max-width:90px;object-fit:contain;border-radius:8px;background:#fff}' +
+    '#aiModal #aiImgPrev button{background:#13243d;border:1px solid #2a4a6d;color:#cfe3ff;border-radius:999px;padding:2px 10px;cursor:pointer;font:inherit;font-size:.75rem}' +
+    '#aiModal .ai-req img{height:44px;max-width:70px;object-fit:contain;border-radius:6px;background:#fff;vertical-align:middle;margin-inline-end:8px}' +
     '#aiModal .ai-hint{font-size:.75rem;color:#9db4d0;margin-top:6px}' +
     '#aiModal .ai-ans{margin:14px 0 8px;line-height:1.6}#aiModal .ai-req{background:#13243d;border-radius:10px;padding:8px 10px;font-size:.85rem;margin-top:10px}' +
     '#aiModal .ai-it{display:flex;gap:10px;align-items:flex-start;background:#13243d;border:1px solid #23406a;border-radius:12px;padding:10px;margin-top:8px;cursor:pointer}' +
@@ -17985,9 +17991,11 @@ function _aiEnsureUi() {
   m.innerHTML = '<div class="ai-box">' +
     '<div class="ai-head"><b>🤖 עוזר חיפוש חכם</b><button class="ai-x" type="button" aria-label="סגור" onclick="aiClose()">✕</button></div>' +
     '<label for="aiQ" class="sr-only">מה הלקוח מבקש</label>' +
-    '<div style="position:relative"><textarea id="aiQ" placeholder="מה הלקוח מבקש? ברקוד, דגם או תיאור חופשי — למשל: מפצל USB-C עם 2 יציאות USB-A עד 100 ₪ לצרכן"></textarea>' +
+    '<div style="position:relative"><textarea id="aiQ" placeholder="מה הלקוח מבקש? ברקוד, דגם, תיאור חופשי, קישור למוצר מחנות אחרת או תמונה (📷 / הדבקה) — למשל: מפצל USB-C עם 2 יציאות USB-A עד 100 ₪ לצרכן"></textarea>' +
     '<button type="button" class="ai-qx" id="aiQx" aria-label="מחק את השאלה" title="מחק את השאלה" onclick="aiClearQ()">✕</button></div>' +
-    '<div class="ai-row"><select id="aiModel" aria-label="מודל"><option value="haiku">מהיר וחסכוני</option><option value="sonnet">מעמיק (יקר יותר)</option></select>' +
+    '<div id="aiImgPrev"><img id="aiImgThumb" alt="התמונה שצורפה"><span>התמונה תצורף לשאלה</span><button type="button" onclick="aiClearImg()">✕ הסר תמונה</button></div>' +
+    '<div class="ai-row"><label class="ai-cam" title="צרף תמונה של מוצר" aria-label="צרף תמונה של מוצר">📷<input type="file" id="aiImg" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0"></label>' +
+    '<select id="aiModel" aria-label="מודל"><option value="sonnet">מעמיק (מומלץ)</option><option value="haiku">מהיר וחסכוני</option></select>' +
     '<button class="ai-go" id="aiGo" type="button" onclick="aiRun()">חפש התאמות</button></div>' +
     '<div class="ai-hint">העוזר מחפש בכל הקטלוג, בודק מלאי ומציע עד 6 התאמות. לחיצה על מוצר פותחת את הכרטיס שלו בקטלוג. מלאי מתחת ל-10 — לבדוק פיזית לפני התחייבות.</div>' +
     '<div id="aiRes"></div></div>';
@@ -17995,6 +18003,12 @@ function _aiEnsureUi() {
   document.body.appendChild(m);
   document.getElementById('aiQ').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); aiRun(); } });
   document.getElementById('aiQ').addEventListener('input', _aiSyncQx);
+  document.getElementById('aiImg').addEventListener('change', function () { if (this.files && this.files[0]) _aiLoadImg(this.files[0]); this.value = ''; });
+  // הדבקת תמונה (צילום מסך) ישר לתיבת השאלה
+  document.getElementById('aiQ').addEventListener('paste', function (e) {
+    var items = (e.clipboardData && e.clipboardData.items) || [];
+    for (var i = 0; i < items.length; i++) if (items[i].type && items[i].type.indexOf('image/') === 0) { e.preventDefault(); _aiLoadImg(items[i].getAsFile()); return; }
+  });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && m.style.display === 'flex') aiClose(); });
 }
 function aiOpen(q, autorun) {
@@ -18010,7 +18024,31 @@ function aiOpen(q, autorun) {
 function aiClose() { var m = document.getElementById('aiModal'); if (m) m.style.display = 'none'; }
 // ✕ בתוך תיבת השאלה — מוחק את הטקסט של השאלה הקודמת (התוצאות נשארות עד החיפוש הבא)
 function _aiSyncQx() { var t = document.getElementById('aiQ'), x = document.getElementById('aiQx'); if (t && x) x.style.display = t.value ? 'flex' : 'none'; }
-function aiClearQ() { var t = document.getElementById('aiQ'); if (!t) return; t.value = ''; _aiSyncQx(); t.focus(); }
+function aiClearQ() { var t = document.getElementById('aiQ'); if (!t) return; t.value = ''; _aiSyncQx(); aiClearImg(); t.focus(); }
+// 📷 תמונה לעוזר (07/12/26) — מוקטנת בדפדפן ל-1280px ‏JPEG, נשלחת רק בשלב הזיהוי (Sonnet בשרת)
+var _aiImg = null, _aiImgUrl = '';
+function aiClearImg() { _aiImg = null; _aiImgUrl = ''; var b = document.getElementById('aiImgPrev'); if (b) b.style.display = 'none'; }
+function _aiLoadImg(file) {
+  if (!file || !/^image\//.test(file.type || 'image/')) return;
+  var fr = new FileReader();
+  fr.onload = function () {
+    var im = new Image();
+    im.onload = function () {
+      var mx = 1280, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, mx / Math.max(w, h));
+      var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      var q = 0.85, url = c.toDataURL('image/jpeg', q);
+      while (url.length > 1300000 && q > 0.4) { q -= 0.15; url = c.toDataURL('image/jpeg', q); }
+      _aiImgUrl = url; _aiImg = url.split(',')[1];
+      document.getElementById('aiImgThumb').src = url;
+      document.getElementById('aiImgPrev').style.display = 'flex';
+      document.getElementById('aiQ').focus();
+    };
+    im.onerror = function () { alert('לא הצלחתי לפתוח את התמונה. נסו צילום מסך או קובץ JPG/PNG.'); };
+    im.src = fr.result;
+  };
+  fr.readAsDataURL(file);
+}
 // "חפש חלופה" למוצר שאזל — מכרטיס המוצר ומתוצאות החיפוש
 function aiAltFor(bc) {
   var it = _aiIndex().by[String(bc)];
@@ -18052,7 +18090,8 @@ function aiRunDeep() { aiRun('sonnet'); }
 async function aiRun(forceModel) {
   if (_aiBusy || !_aiAllowed()) return;
   var q = document.getElementById('aiQ').value.trim();
-  if (!q) return;
+  var img = _aiImg, imgUrl = _aiImgUrl;
+  if (!q && !img) return;
   var model = (typeof forceModel === 'string' && forceModel) ? forceModel : document.getElementById('aiModel').value;
   var res = document.getElementById('aiRes'), btn = document.getElementById('aiGo');
   _aiBusy = true; btn.disabled = true;
@@ -18060,7 +18099,34 @@ async function aiRun(forceModel) {
   var t0 = Date.now();
   try {
     var idx = _aiIndex(), requested = [], context = '';
-    var bcs = q.match(/\b\d{8,14}\b/g) || [];
+    // קישור למוצר מחנות אחרת (אמזון, איבורי, באג...) — השרת קורא את העמוד, ואנחנו מחפשים מקביל בקטלוג
+    var _urlRe = /https?:\/\/[^\s<>"']+/gi;
+    var urls = q.match(_urlRe) || [], urlFail = [];
+    var qText = q.replace(_urlRe, ' ').replace(/\s+/g, ' ').trim();
+    for (var ui = 0; ui < urls.length && ui < 2; ui++) {
+      var uinfo = null;
+      try { uinfo = (await _aiPost({ stage: 'url', url: urls[ui] })).info; } catch (e) {}
+      if (uinfo && uinfo.ok && uinfo.title) {
+        var gIt = uinfo.gtin && idx.by[uinfo.gtin];
+        if (gIt) {
+          var gv = _aiLive(gIt);
+          requested.push({ it: gIt, v: gv });
+          context += '\nהמוצר המבוקש (מהקישור — קיים אצלנו בקטלוג): ' + gIt.name + ' | ' + (gv.inStock ? 'במלאי: ' + gv.stock : 'לא במלאי') + '\n';
+        } else {
+          requested.push({ web: uinfo });
+          context += '\nהמוצר שהלקוח שלח בקישור (מחנות אחרת: ' + uinfo.host + ', לא בקטלוג שלנו' + (uinfo.via === 'slug' ? ', זוהה רק לפי הכתובת' : '') + '): ' + uinfo.title +
+            (uinfo.brand ? ' | מותג ' + uinfo.brand : '') + (uinfo.model ? ' | דגם ' + uinfo.model : '') + (uinfo.price ? ' | מחיר שם ' + uinfo.price : '') +
+            (uinfo.details ? '\nפרטים מהעמוד: ' + String(uinfo.details).slice(0, 1500) : '') + '\nהמשימה: למצוא בקטלוג מוצר מקביל לו.\n';
+        }
+      } else urlFail.push((uinfo && uinfo.host) || String(urls[ui]).replace(/^https?:\/\/(www\.)?/i, '').split('/')[0]);
+    }
+    if (urlFail.length && !requested.length && qText.replace(/[^\u0590-\u05FFa-z0-9]/gi, '').length < 25) {
+      res.innerHTML = '<div class="ai-ans">🔗 לא הצלחתי לקרוא את עמוד המוצר ב-' + _aiEsc(urlFail.join(', ')) + ' (האתר חוסם קריאה אוטומטית). העתיקו מהעמוד את שם המוצר או הדגם, הדביקו כאן ושאלו שוב.</div>';
+      return;
+    }
+    urlFail.forEach(function (h) { requested.push({ urlFail: h }); });
+    if (urls.length) q = (qText || 'מוצר מקביל בקטלוג') + ' [קישור: ' + urls.map(function (u) { return String(u).replace(/^https?:\/\/(www\.)?/i, '').split('/')[0]; }).join(', ') + ']';
+    var bcs = qText.match(/\b\d{8,14}\b/g) || [];
     for (var i = 0; i < bcs.length && i < 3; i++) {
       var bc = bcs[i], it = idx.by[bc];
       if (it) {
@@ -18077,8 +18143,20 @@ async function aiRun(forceModel) {
         } catch (e) { requested.push({ missing: bc }); }
       }
     }
-    var parsed = await _aiPost({ stage: 'parse', q: q, context: context });
+    if (img) q = (q || 'מה יש לנו בקטלוג שמתאים למוצר בתמונה') + ' [תמונה]';
+    var parsed = await _aiPost(img ? { stage: 'parse', q: q, context: context, image: img } : { stage: 'parse', q: q, context: context });
     var pd = parsed.data;
+    if (img && pd.seen) {
+      requested.push({ img: pd.seen, url: imgUrl });
+      context += '\nמה רואים בתמונה ששלח הלקוח: ' + pd.seen + '\nהמשימה: למצוא בקטלוג את המוצר הזה, ואם אין — מקביל לו.\n';
+      (pd.barcodes || []).forEach(function (b) {
+        var ib = idx.by[String(b).replace(/\D/g, '')];
+        if (!ib) return;
+        var iv = _aiLive(ib);
+        requested.push({ it: ib, v: iv });
+        context += '\nברקוד מהתמונה קיים אצלנו בקטלוג: ' + ib.name + ' | ' + (iv.inStock ? 'במלאי: ' + iv.stock : 'לא במלאי') + '\n';
+      });
+    }
     var terms = (pd.terms || []).map(function (t) { return _aiNorm(t).trim(); }).filter(Boolean);
     // מונח של כמה מילים ("micro usb") לא נמצא כשהשם כתוב אחרת ("USB 3.0 MICRO B") — מוסיפים גם כל מילה משמעותית בנפרד
     var _seenT = {}; terms.forEach(function (t) { _seenT[t] = 1; });
@@ -18165,6 +18243,9 @@ async function aiRun(forceModel) {
     requested.forEach(function (r) {
       if (r.it) html += '<div class="ai-req">📦 המבוקש: <b>' + _aiEsc(r.it.name) + '</b> ' + _aiStockBadge(r.v) + '</div>';
       else if (r.ext) html += '<div class="ai-req">📦 המבוקש: <b>' + _aiEsc(r.ext.title) + '</b> — לא בקטלוג (זוהה באתר ביקונקט)</div>';
+      else if (r.web) html += '<div class="ai-req">🔗 מהקישור (' + _aiEsc(r.web.host) + '): <b>' + _aiEsc(r.web.title) + '</b>' + (r.web.brand ? ' · ' + _aiEsc(r.web.brand) : '') + ' — לא בקטלוג, מחפש מקביל' + (r.web.via === 'slug' ? '<br><small>⚠ העמוד חסום, זוהה רק לפי הכתובת — כדאי לוודא</small>' : '') + '</div>';
+      else if (r.img) html += '<div class="ai-req">' + (r.url ? '<img src="' + r.url + '" alt="">' : '') + '📷 בתמונה: <b>' + _aiEsc(r.img) + '</b></div>';
+      else if (r.urlFail) html += '<div class="ai-req">🔗 לא הצלחתי לקרוא את הקישור מ-' + _aiEsc(r.urlFail) + ' (האתר חוסם) — חיפשתי לפי הטקסט שכתבת</div>';
       else if (r.missing) html += '<div class="ai-req">📦 הברקוד ' + _aiEsc(r.missing) + ' לא נמצא בקטלוג ולא באתר ביקונקט</div>';
     });
     html += '<div class="ai-ans">' + _aiEsc(picked.data.answer) + '</div>';
@@ -18191,7 +18272,7 @@ async function aiRun(forceModel) {
     if (!inPicks.length && !oosPicks.length && !String(picked.data.answer || '').trim()) html += '<div class="ai-ans">לא נמצאה התאמה טובה בקטלוג.</div>';
     var cost = (parsed.cost || 0) + (picked.cost || 0);
     if (model === 'haiku') html += '<button type="button" class="ai-deep" onclick="aiRunDeep()">🔍 שאל שוב במעמיק <span>(כ-15 אג׳)</span></button>';
-    else html += '<div class="ai-deep-tag">🔍 תשובה מהמודל המעמיק</div>';
+
     html += '<div class="ai-meta">' + ((Date.now() - t0) / 1000).toFixed(1) + ' שנ׳ · עלות כ-' + Math.max(0.1, cost * 370).toFixed(1) + ' אג׳</div>';
     res.innerHTML = html;
   } catch (err) {
