@@ -14002,7 +14002,8 @@ function _loadDraftIntoCart(draft) {
     orders[it.barcode] = it.qty || 0;
     orderPrices[it.barcode] = it.price || 0;
     // מחיר שהסוכן קבע לשורה (ייבוא לפי מחיר המסמך / שחזור מכירה)
-    if (it.ovp != null) { window._priceOverride = window._priceOverride || {}; window._priceOverride[it.barcode] = Number(it.ovp); }
+    // 08/12/26: ovp ריק ('') מהענן היה הופך ל-0 ומכניס את השורה ב-0 ₪ — רק ערך מספרי תקין נחשב מחיר ידני
+    if (_validOvp(it.ovp)) { window._priceOverride = window._priceOverride || {}; window._priceOverride[it.barcode] = Number(it.ovp); }
   });
   refreshOrderPrices();
   // שדות
@@ -16520,7 +16521,7 @@ function _deleteQuote(id){
 }
 function _viewQuote(id){
   var q=_findQuote(id);
-  if(q && q.items && q.items.length) _showDraftPreviewModal(q, q.customerName||'הצעת מחיר');
+  if(q && q.items && q.items.length) _showDraftPreviewModal(q, q.customerName||'הצעת מחיר', {storedPrices:true});
   else alert('הצעה ריקה או לא נמצאה');
 }
 function _editQuote(id){
@@ -16571,8 +16572,66 @@ function _viewDraftPreview(customerNameEnc) {
   }
 }
 
-function _showDraftPreviewModal(draft, customerName) {
+// 08/12/26: מחיר ידני תקין בשורת טיוטה — null / undefined / '' / לא-מספר = אין מחיר ידני
+function _validOvp(v) {
+  return v !== null && v !== undefined && String(v).trim() !== '' && isFinite(Number(v));
+}
+// 08/12/26: המחיר האמיתי של שורת טיוטה לתצוגה המקדימה — אותו חישוב של העגלה (מבצע, חיסול, הנחת לקוח, מפיץ, מחיר ידני).
+// בטיוטה נשמר price = מחיר סוחר רגיל, ולכן התצוגה הראתה מחיר סוחר גם כשבעגלה נכנס מחיר מבצע.
+// מחושב בהקשר של לקוח הטיוטה (שדות לקוח, דגלי מימושים/מפיץ, כמויות, מחירים ידניים) ומשוחזר מיד בסיום.
+function _draftPreviewPrices(draft) {
+  var out = {};
+  var items = (draft && draft.items) || [];
+  var elN = document.getElementById('customerName'), elC = document.getElementById('customerNumber');
+  var sv = {
+    name: elN ? elN.value : null, num: elC ? elC.value : null,
+    impl: window._agentSelectedCustomerRealization, dist: window._agentSelectedCustomerDist,
+    orders: orders, ovr: window._priceOverride
+  };
+  try {
+    var dName = String(draft.customerName || '').trim(), dNum = String(draft.customerNumber || '').trim();
+    if (elN) elN.value = dName;
+    if (elC) elC.value = dNum ? _safeNum(dNum) : '';
+    // דגלי מימושים/מפיץ לפי לקוח הטיוטה — אותו חיפוש כמו _applyAgentCustomerMeta (בלי תג ובלי שינוי סוכן)
+    var custs = (typeof getCustomersForAgent === 'function') ? getCustomersForAgent() : (typeof USERS !== 'undefined' ? USERS : []);
+    var sc = null;
+    for (var i = 0; i < custs.length; i++) { if (dName && custs[i].name === dName) { sc = custs[i]; break; } }
+    if (!sc && dNum && !(typeof _custNumShared === 'function' && _custNumShared(dNum))) {
+      for (var j = 0; j < custs.length; j++) { if (String(custs[j].pass) === dNum) { sc = custs[j]; break; } }
+    }
+    if (dName || dNum) {
+      window._agentSelectedCustomerRealization = !!(sc && (sc.realization === true || sc.realization === 'true' || sc.realization === 1));
+      window._agentSelectedCustomerDist = !!(sc && (sc.dist === true || sc.dist === 'true' || sc.dist === 1)) ||
+        (DIST_ALWAYS.indexOf(String(dNum || (sc && sc.pass) || '').replace(/^0+/, '')) !== -1);
+    }
+    var o = {}, ov = {};
+    items.forEach(function(it) {
+      var bc = it && (it.barcode || it.bc);
+      if (!bc || bc === '__shipping__') return;
+      o[bc] = (o[bc] || 0) + (Number(it.qty) || 0);
+      if (_validOvp(it.ovp)) ov[bc] = Number(it.ovp);
+    });
+    orders = o; window._priceOverride = ov;
+    var all = (typeof ALL_PRODUCTS !== 'undefined') ? ALL_PRODUCTS : PRODUCTS;
+    Object.keys(o).forEach(function(bc) {
+      var p = all.find(function(x) { return x.barcode === bc; });
+      if (!p) return;
+      var v = parseFloat(getEffectiveDealerPrice(p));
+      if (isFinite(v)) out[bc] = roundHalf(v);
+    });
+  } catch (e) {
+  } finally {
+    orders = sv.orders; window._priceOverride = sv.ovr;
+    window._agentSelectedCustomerRealization = sv.impl; window._agentSelectedCustomerDist = sv.dist;
+    if (elN && sv.name !== null) elN.value = sv.name;
+    if (elC && sv.num !== null) elC.value = sv.num;
+  }
+  return out;
+}
+function _showDraftPreviewModal(draft, customerName, opts) {
     var items = draft.items;
+    // הצעת מחיר שמורה — מציגים את המחיר שנקבע בה; טיוטה — המחיר האמיתי כמו בעגלה
+    var _live = (opts && opts.storedPrices) ? {} : _draftPreviewPrices(draft);
     var allProducts = (typeof ALL_PRODUCTS !== 'undefined') ? ALL_PRODUCTS : PRODUCTS;
     
     var overlay = document.createElement('div');
@@ -16603,7 +16662,7 @@ function _showDraftPreviewModal(draft, customerName) {
     items.forEach(function(item) {
       var bc = item.barcode || item.bc || '';
       var qty = item.qty || 0;
-      var price = item.price || item.dealer_price || 0;
+      var price = (_live[bc] != null) ? _live[bc] : (item.price || item.dealer_price || 0);
       var name = item.name || '';
       if (!name && bc) {
         var prod = allProducts.find(function(p) { return p.barcode === bc; });
