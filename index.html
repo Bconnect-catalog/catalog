@@ -1693,11 +1693,16 @@ function _retReset() {
 function _retEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function _retChain(id) { return RET_CHAINS.filter(function (x) { return x.id === id; })[0]; }
 function _retAuth() { try { return JSON.parse(sessionStorage.getItem('bc_auth') || '{}'); } catch (e) { return {}; } }
-function _retWhoAmI() { var a = _retAuth(); return a.name || a.agent || ((document.getElementById('agentSelect') || {}).value) || a.user || ''; }
+function _retWhoAmI() { var a = _retAuth(); return a.name || a.agent || ((document.getElementById('agentSelect') || {}).value) || _retAgentName(a.user) || ''; }
+// 09/12/26: תעודות שהוקמו בלי סוכן נרשמו עם המייל (marko@bconnect.co.il) במקום "מרקו" — והסינון "הצג החזרות של" ברירת מחדל
+// בחר את המייל והסתיר את כל ההחזרות של "מרקו". מעכשיו: מייל של איש צוות = השם שלו, בתצוגה ובהקמה.
+var RET_STAFF_EMAIL = { 'marko@bconnect.co.il': 'מרקו', 'villy@bconnect.co.il': 'וילי', 'yona@bconnect.co.il': 'יונה', 'aviads@bconnect.co.il': 'אביעד', 'michalr@bconnect.co.il': 'מיכל', 'yotam@bconnect.co.il': 'יותם' };
+function _retAgentName(t) { t = String(t || '').trim(); return RET_STAFF_EMAIL[t.toLowerCase()] || t; }
+function _retMyName() { var a = _retAuth(); return _retAgentName(a.agent || a.name || a.user || ''); }
 /* מנהלים (ומנהל המערכת) מקבלים את כל ההחזרות ובוחרים סוכן או "כולם"; ברירת המחדל — תמיד ההחזרות שלי */
 function _retIsMe(tag) {
   var a = _retAuth(), g = String(tag || '').trim().toLowerCase(); if (!g) return false;
-  return [a.user, a.name, a.agent].some(function (t) {
+  return [a.user, a.name, a.agent, _retAgentName(a.user)].some(function (t) {
     t = String(t || '').trim().toLowerCase(); return t && (t === g || g.indexOf(t + ' ') === 0 || t.indexOf(g + ' ') === 0);
   });
 }
@@ -1742,7 +1747,7 @@ function _retLoad(force) {
   _retApi('getReturns', {}).then(function (d) {
     _retLoading = false;
     if (!d || !d.ok) { _retErr = (d && d.error) || 'שגיאה'; _retData = _retData || []; }
-    else { _retData = d.returns || []; _retAll = !!d.all; _retTest = !!d.test; }
+    else { _retData = (d.returns || []).map(function (r) { r.agent = _retAgentName(r.agent); return r; }); _retAll = !!d.all; _retTest = !!d.test; }
     _retRefresh();
   }).catch(function () { _retLoading = false; _retErr = 'אין חיבור לשרת'; _retData = _retData || []; _retRefresh(); });
 }
@@ -2359,7 +2364,7 @@ function _retCreate() {
   var dupMsg = _retDupWh(items); if (dupMsg) { alert(dupMsg); return; }
   if (btn) btn.disabled = true; if (msg) msg.textContent = 'מקים…';
   _retPost({action: 'retCreate', chain: n.chain, branch: String(n.branch).trim(), retNo: String(n.retNo).trim(), docDate: n.date, items: items, note: n.note || '',
-            agent: _retAll && _retAgent ? _retAgent : ''}).then(function (res) {
+            agent: _retAll && _retAgent ? _retAgent : _retMyName()}).then(function (res) {
     if (!res || !res.ok) throw new Error((res && res.error) || 'שגיאה');
     _retApplyRet(res.ret); _retBr = res.ret.branch; _retDocId = res.ret.id; _retWb = null; _retNew = null;
     _retGo('ret-doc');
