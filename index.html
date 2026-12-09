@@ -2526,6 +2526,7 @@ function _retPrivInfo(r, xls) {
   return [['שם לקוח', r.branch], ['מספר לקוח', r.custNum || '-'], [xls ? 'תאריך ושעת איסוף מהלקוח' : 'תאריך ושעת מסירה', _retFmtDT(r.collectedAt || r.doneAt)], ['שם הסוכן', r.agent || '-'], ['תעודת לקוח', r.retNo || '-']];
 }
 var RET_LOGO = 'vendor/bconnect_logo_official.png';   // הלוגו הרשמי (B כחולה, השאר שחור)
+try { (new Image()).src = RET_LOGO; } catch (e) {}   // טעינה מוקדמת — כדי שהלוגו יופיע בכל מסמך שמצולם (גיול, גבייה, קבלה, מוצרים מומלצים)
 function _retLogoData() {
   return fetch(RET_LOGO).then(function (x) { return x.blob(); }).then(function (b) {
     return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = function () { ok(RET_LOGO); }; fr.readAsDataURL(b); });
@@ -18155,7 +18156,7 @@ function aiRunDeep() { aiRun('sonnet'); }
 
 // ── שיתוף תוצאות העוזר ללקוח (08/12/26): סימון מוצרים → תמונה או PDF → חלון השיתוף (וואטסאפ) ──
 // בלי סימון = כל התוצאות. ללקוח יוצאים: מחיר לפי הלקוח הנבחר (getEffectiveDealerPrice), צרכן, במלאי/לא — בלי כמויות.
-var _aiShareItems = [];
+var _aiShareItems = [], _aiShareQ = "";
 function _aiShareSel() {
   var on = {};
   document.querySelectorAll('#aiRes .ai-ck input:checked').forEach(function (c) { on[c.getAttribute('data-bc')] = 1; });
@@ -18169,9 +18170,13 @@ function _aiShareSync() {
 }
 function _aiShareHolder(items) {
   var d = new Date(), ds = d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
-  var h = '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #2f6fd6;padding-bottom:10px;margin-bottom:6px">' +
-    '<div><div style="font-size:22px;font-weight:900">מוצרים מומלצים עבורך</div><div style="font-size:13px;color:#5a6378">' + ds + '</div></div>' +
-    '<div style="text-align:left"><div style="font-size:20px;font-weight:900;color:#2f6fd6;font-style:italic">BConnect</div><div style="font-size:11px;color:#5a6378">ביקונקט טכנולוגיות בע"מ</div></div></div>';
+  var rq = String(_aiShareQ || '').replace(/\s+/g, ' ').trim();
+  if (rq.length > 180) rq = rq.slice(0, 177) + '…';
+  var h = '<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:3px solid #2f6fd6;padding-bottom:10px;margin-bottom:6px">' +
+    '<div style="flex:1;min-width:0">' +
+      (rq ? '<div style="font-size:15px;line-height:1.45;margin-bottom:4px;color:#1d2433"><b style="color:#2f6fd6">לבקשתך:</b> <span dir="auto" style="unicode-bidi:plaintext">' + _aiEsc(rq) + '</span></div>' : '') +
+      '<div style="font-size:22px;font-weight:900">מוצרים מומלצים עבורך</div><div style="font-size:13px;color:#5a6378">' + ds + '</div></div>' +
+    '<div style="text-align:left"><img src="' + RET_LOGO + '" alt="BConnect" style="height:40px;width:auto;display:block;margin:0 0 4px auto"><div style="font-size:11px;color:#5a6378">ביקונקט טכנולוגיות בע"מ</div></div></div>';
   items.forEach(function (x) {
     var p = x.it.p, img = ''; try { img = getGlobalImg(p) || ''; } catch (e) {}
     var pr = null; try { pr = getEffectiveDealerPrice(p); } catch (e) { pr = x.v.price; }
@@ -18206,7 +18211,11 @@ function aiShare(kind) {
   var holder = _aiShareHolder(items); document.body.appendChild(holder);
   var d = new Date(), stamp = d.getDate() + '.' + (d.getMonth() + 1) + '.' + d.getFullYear();
   var done = function () { holder.remove(); btns.forEach(function (b) { b.disabled = false; }); };
-  html2canvas(holder, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false }).then(function (canvas) {
+  // 09/12/26: הלוגו הרשמי הוא תמונה — מחכים שכל התמונות במסמך ייטענו לפני הצילום
+  var _imgs = Array.prototype.slice.call(holder.querySelectorAll('img'));
+  Promise.all(_imgs.map(function (im) { return im.complete ? 0 : new Promise(function (ok) { im.onload = im.onerror = ok; setTimeout(ok, 4000); }); })).then(function () {
+    return html2canvas(holder, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
+  }).then(function (canvas) {
     done();
     if (kind === 'img') {
       canvas.toBlob(function (b) { if (b) _aiShareFile(b, 'מוצרים מומלצים - ביקונקט ' + stamp + '.png', 'BConnect_Products_' + stamp + '.png'); }, 'image/png');
@@ -18405,6 +18414,8 @@ async function aiRun(forceModel) {
     }
     if (!inPicks.length && !oosPicks.length && !String(picked.data.answer || '').trim()) html += '<div class="ai-ans">לא נמצאה התאמה טובה בקטלוג.</div>';
     _aiShareItems = inPicks.concat(oosPicks);
+    // 09/12/26: הבקשה שהוקלדה לעוזר — מופיעה בראש מסמך השיתוף ("לבקשתך: ...")
+    _aiShareQ = q || (img ? "חיפוש לפי תמונה" : "");
     if (_aiShareItems.length) html += '<div class="ai-share"><span id="aiShareCnt"></span>' +
       '<button type="button" onclick="aiShare(\'img\')">🖼️ שיתוף כתמונה</button><button type="button" onclick="aiShare(\'pdf\')">📄 שיתוף כ-PDF</button></div>';
     var cost = (parsed.cost || 0) + (picked.cost || 0);
@@ -27092,7 +27103,7 @@ function _agingBuildPdfHolder() {
   var td = 'padding:7px 8px;border-bottom:1px solid #e1e5ee;font-size:12.5px';
   var h = '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #2f6fd6;padding-bottom:10px">' +
     '<div><div style="font-size:22px;font-weight:900">כרטיס גיול חובות</div><div style="font-size:13px;color:#5a6378">הופק ' + _agingDate(_agingToday()) + '</div></div>' +
-    '<div style="text-align:left"><div style="font-size:20px;font-weight:900;color:#2f6fd6;font-style:italic">BConnect</div><div style="font-size:11px;color:#5a6378">ביקונקט טכנולוגיות בע"מ</div></div></div>';
+    '<div style="text-align:left"><img src="' + RET_LOGO + '" alt="BConnect" style="height:40px;width:auto;display:block;margin:0 0 4px auto"><div style="font-size:11px;color:#5a6378">ביקונקט טכנולוגיות בע"מ</div></div></div>';
   h += '<div style="display:flex;justify-content:space-between;margin:14px 0 10px;font-size:13.5px">' +
     '<div><b style="font-size:16px">' + _agingEsc(a.name) + '</b><br>מספר לקוח: ' + _agingEsc(a.num) + (c.contact ? '<br>לכבוד: ' + _agingEsc(c.contact) : '') + '</div>' +
     (function () { var _t = _agingSum(_agingLive(a.rows)), _o = _agingOverdueAmt(_agingLive(a.rows));
@@ -27307,7 +27318,7 @@ function _agingCollectedPdf() {
   var td = 'padding:5px 8px;border-bottom:1px solid #e1e5ee;font-size:12px';
   var h = '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #1a9a5c;padding-bottom:10px">' +
     '<div><div style="font-size:22px;font-weight:900">גבייה בפועל — ' + _agingMonthName(m) + '</div><div style="font-size:13px;color:#5a6378">' + (_coll.agent ? 'סוכן: ' + _agingEsc(_coll.agent) + ' · ' : '') + 'הופק ' + _agingDate(_agingToday()) + '</div></div>' +
-    '<div style="text-align:left"><div style="font-size:20px;font-weight:900;color:#2f6fd6;font-style:italic">BConnect</div></div></div>';
+    '<div style="text-align:left"><img src="' + RET_LOGO + '" alt="BConnect" style="height:40px;width:auto;display:block;margin:0 0 4px auto"></div></div>';
   var block = function (title, arr) {
     if (!arr.length) return '';
     var t = '<div style="margin-top:14px;font-size:14px;font-weight:900">' + title + '</div><table style="width:100%;border-collapse:collapse;margin-top:4px">' +
@@ -27613,7 +27624,7 @@ function _agingShareReceiptPdf(col, fin) {
     var td = 'padding:6px 8px;border-bottom:1px solid #e1e5ee;font-size:12.5px';
     var agent = col.agentName || _agingMe().name || col.agent || '';
     holder.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #1a9a5c;padding-bottom:8px">' +
-      '<div style="font-size:21px;font-weight:900">' + (fin ? 'הודעה להנהלת חשבונות על קבלת תשלום מלקוח' : 'אישור מסירת תשלום לסוכן') + '</div><div style="font-size:19px;font-weight:900;color:#2f6fd6;font-style:italic">BConnect</div></div>' +
+      '<div style="font-size:21px;font-weight:900">' + (fin ? 'הודעה להנהלת חשבונות על קבלת תשלום מלקוח' : 'אישור מסירת תשלום לסוכן') + '</div><img src="' + RET_LOGO + '" alt="BConnect" style="height:40px;width:auto;display:block;margin:0 0 4px auto"></div>' +
       '<div style="margin:12px 0;font-size:14px"><b>' + _agingEsc(col.name || (_aging && _aging.name) || '') + '</b> (' + _agingEsc(col.num) + ') מסר/ה ל' + _agingEsc(agent) + ' ביום ' + _agingDate(String(col.createdAt).split(' ')[0]) + '</div>' +
       '<table style="width:100%;border-collapse:collapse"><tr><th style="' + td + ';text-align:right">אמצעי</th><th style="' + td + ';text-align:right">מס׳/אסמכתא</th><th style="' + td + ';text-align:right">תאריך</th><th style="' + td + ';text-align:left">סכום</th></tr>' +
       (col.payments || []).map(function (p) { return '<tr><td style="' + td + '">' + _agingEsc(p.method) + '</td><td style="' + td + '">' + _agingEsc(p.ref || '') + '</td><td style="' + td + '">' + _agingDate(p.dueDate) + '</td><td style="' + td + ';text-align:left;font-weight:800" dir="ltr">' + _agingMoney(p.amount) + '</td></tr>'; }).join('') +
