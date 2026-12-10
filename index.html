@@ -27615,7 +27615,7 @@ function _agingCollectDone(col, local) {
       ' · ' + (col.invoices || []).length + ' חשבוניות סומנו כשולמו<br><span style="color:#b9f3d6">' + mail + '</span></div>' +
     '<div style="display:flex;flex-direction:column;gap:8px;padding:0 16px 14px">' +
       (fin ? '<button onclick="_agingShareReceiptPdf(window._agingLastCollect,true)" style="padding:11px;border-radius:10px;border:none;background:#0f6cbd;color:#fff;font-weight:800;cursor:pointer">📧 שליחה להנהלת חשבונות</button>' : '') +
-      '<button onclick="_agingSendReceiptWa(window._agingLastCollect)" style="padding:11px;border-radius:10px;border:none;background:#1fa855;color:#fff;font-weight:800;cursor:pointer">💬 אישור מסירת תשלום ללקוח בוואטסאפ</button>' +
+      '<button onclick="_agingReceiptChooser(window._agingLastCollect)" style="padding:11px;border-radius:10px;border:none;background:#1fa855;color:#fff;font-weight:800;cursor:pointer">📨 אישור מסירת תשלום ללקוח (וואטסאפ / מייל)</button>' +
       '<button onclick="_agingShareReceiptPdf(window._agingLastCollect)" style="padding:11px;border-radius:10px;border:none;background:#7b52d6;color:#fff;font-weight:800;cursor:pointer">📄 שיתוף האישור כקובץ (עם צילום האמצעי)</button>' +
       '<button onclick="_agingCloseCollect();_agingLoad(\'' + _agingEsc(col.num) + '\')" style="padding:10px;border-radius:10px;border:1px solid #555;background:none;color:#ddd;cursor:pointer">סגירה וחזרה לכרטיס</button></div></div>';
 }
@@ -27675,6 +27675,55 @@ function _agingSendReceiptWa(col) {
   if (ph.indexOf('0') === 0) ph = '972' + ph.slice(1);
   if (!ph) { alert('אין טלפון ללקוח — הוסף בעריכת איש קשר'); return; }
   _openWhatsApp(ph, _agingReceiptText(col));
+}
+
+// 10/12/26: שליחה (חוזרת) של אישור קבלת התשלום ללקוח — וואטסאפ או מייל לבחירה.
+// זמין גם אחרי שהגבייה נקלטה בהנה"ח. אם חסר טלפון/מייל — ממלאים כאן, נשמר לאיש הקשר ונשלח.
+function _agingReceiptChooser(col) {
+  if (!col || !_aging) return;
+  window._agingRcCol = col;
+  var c = _aging.contact || {};
+  var o = document.getElementById('agingRcSend');
+  if (!o) { o = document.createElement('div'); o.id = 'agingRcSend'; o.style.cssText = 'position:fixed;inset:0;z-index:100003;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center'; document.body.appendChild(o); }
+  var inp = 'width:100%;box-sizing:border-box;padding:9px 11px;border-radius:9px;border:1px solid #3d4b78;background:#0d1224;color:#fff;font-size:.9rem;direction:ltr;text-align:right;margin-top:4px';
+  var btn = 'flex:1;padding:11px;border-radius:10px;border:none;color:#fff;font-weight:800;cursor:pointer;font-size:.86rem';
+  o.innerHTML = '<div style="width:92%;max-width:420px;background:#141a2e;border:2px solid #2ec58a;border-radius:16px;direction:rtl;color:#e8eefc;overflow:hidden">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;background:#123323;padding:12px 16px"><b>📨 אישור קבלת תשלום ללקוח</b>' +
+    '<button onclick="document.getElementById(\'agingRcSend\').remove()" style="background:none;border:none;color:#9aa6c8;font-size:1.3rem;cursor:pointer">✕</button></div>' +
+    '<div style="padding:12px 16px;font-size:.84rem;line-height:1.5">' + _agingEsc(col.name || _aging.name || '') + ' · <b dir="ltr">' + _agingMoney(col.total) + ' ₪</b> · ' + _agingDate(String(col.createdAt || '').split(' ')[0]) +
+      '<div style="margin-top:10px;color:#c7d0ea">טלפון נייד</div><input id="agRc_phone" inputmode="tel" placeholder="05X-XXXXXXX" value="' + _agingEsc(c.phone || '') + '" style="' + inp + '">' +
+      '<div style="margin-top:8px;color:#c7d0ea">מייל</div><input id="agRc_email" inputmode="email" placeholder="name@example.com" value="' + _agingEsc(c.email || '') + '" style="' + inp + '">' +
+      '<div style="font-size:.72rem;color:#8792b3;margin-top:6px">טלפון או מייל חדשים יישמרו לאיש הקשר של הלקוח</div></div>' +
+    '<div style="display:flex;gap:8px;padding:0 16px 10px">' +
+      '<button onclick="_agingReceiptSend(\'wa\')" style="' + btn + ';background:#1fa855">💬 וואטסאפ</button>' +
+      '<button onclick="_agingReceiptSend(\'mail\')" style="' + btn + ';background:#0f6cbd">📧 מייל</button></div>' +
+    '<div style="padding:0 16px 14px"><button onclick="_agingShareReceiptPdf(window._agingRcCol)" style="width:100%;padding:10px;border-radius:10px;border:1px solid #7b52d6;background:none;color:#c9b6ff;font-weight:700;cursor:pointer;font-size:.82rem">📄 או שיתוף כקובץ PDF (עם צילום האמצעי)</button></div></div>';
+}
+
+function _agingReceiptSend(how) {
+  var col = window._agingRcCol; if (!col || !_aging) return;
+  var c = _aging.contact || {};
+  var phone = ((document.getElementById('agRc_phone') || {}).value || '').trim();
+  var email = ((document.getElementById('agRc_email') || {}).value || '').trim();
+  if (how === 'wa') {
+    var ph = phone.replace(/\D/g, '');
+    if (ph.indexOf('0') === 0) ph = '972' + ph.slice(1);
+    if (ph.length < 11) { alert('יש להזין מספר נייד תקין'); return; }
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { alert('יש להזין כתובת מייל תקינה'); return; }
+  // עדכון איש הקשר אם הוזן/שונה טלפון או מייל
+  if (phone !== String(c.phone || '') || email !== String(c.email || '')) {
+    var params = {cust: _aging.num, contact: c.contact || '', phone: phone, email: email, address: c.address || '',
+                  creditDays: c.creditDays || '', payMethod: c.payMethod || '', graceDays: c.graceDays || '', noVat: c.noVatFlag || ''};
+    _aging.contact = Object.assign({}, c, {phone: phone, email: email});
+    _agingApi('saveAgingContact', params).then(function (d) { if (d && d.ok && d.contact) _aging.contact = d.contact; }).catch(function () {});
+  }
+  var text = _agingReceiptText(col);
+  if (how === 'wa') { _openWhatsApp(ph, text); }
+  else {
+    var subj = 'אישור מסירת תשלום — ' + (col.name || _aging.name || '') + ' — ' + _agingMoney(col.total) + ' ₪';
+    location.href = 'mailto:' + encodeURIComponent(email) + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(text.replace(/\*/g, ''));
+  }
+  var o = document.getElementById('agingRcSend'); if (o) o.remove();
 }
 
 // קובץ PDF של האישור, כולל צילום הצ'ק/האסמכתא — לשיתוף בחלון השיתוף של הטלפון
@@ -27756,7 +27805,7 @@ function _agingShowCollection(id) {
       '<div style="margin-top:8px;font-weight:900">סה״כ נגבה: <span dir="ltr">' + _agingMoney(col.total) + ' ₪</span></div>' +
       (col.note ? '<div style="margin-top:6px;color:#c7d0ea">הערה: ' + _agingEsc(col.note) + '</div>' : '') +
     '</div><div style="display:flex;gap:8px;padding:10px 16px;border-top:1px solid #26304d">' +
-      '<button onclick="_agingSendReceiptWa(window._agingViewCol)" style="flex:1;padding:10px;border-radius:10px;border:none;background:#1fa855;color:#fff;font-weight:800;cursor:pointer;font-size:.82rem">💬 אישור ללקוח</button>' +
+      '<button onclick="_agingReceiptChooser(window._agingViewCol)" style="flex:1;padding:10px;border-radius:10px;border:none;background:#1fa855;color:#fff;font-weight:800;cursor:pointer;font-size:.82rem">📨 שליחת אישור ללקוח</button>' +
       '<button onclick="_agingShareReceiptPdf(window._agingViewCol)" style="flex:1;padding:10px;border-radius:10px;border:none;background:#7b52d6;color:#fff;font-weight:800;cursor:pointer;font-size:.82rem">📄 קובץ אישור</button>' +
       (_agingFinanceNotes(col).length ? '<button onclick="_agingShareReceiptPdf(window._agingViewCol,true)" style="flex:1;padding:10px;border-radius:10px;border:none;background:#0f6cbd;color:#fff;font-weight:800;cursor:pointer;font-size:.82rem">📧 להנה״ח</button>' : '') + '</div></div>';
 }
