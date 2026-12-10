@@ -9236,6 +9236,36 @@ function _syncCmpBanner() {
   } catch(e) {}
 }
 
+// 10/12/26: קיבוץ צבעים של אותו דגם. מפתח הדגם = השם בלי מילות צבע; סדר בתוך המקבץ: שחור, לבן, שאר הצבעים.
+var _CV_COLOR_RE = /(?:^|[\s\-–,\/()])(שחור|שחורה|לבן|לבנה|אפור|אפורה|כחול|כחולה|נייבי|ורוד|ורודה|ירוק|ירוקה|אדום|אדומה|צהוב|צהובה|סגול|סגולה|כתום|כתומה|זהב|זהוב|כסף|כסוף|כסופה|חום|בז'|בז׳|תכלת|טורקיז|קרם|שמנת|בורדו|גרפיט|black|white|grey|gray|blue|navy|pink|green|red|yellow|purple|orange|gold|silver|beige|brown|graphite|cream|midnight|blush|indigo|citrus|sand)(?=$|[\s\-–,\/()])/gi;
+function _cvKey(p) {
+  var n = String(p.name || '').toLowerCase().replace(_CV_COLOR_RE, ' ');
+  return n.replace(/[\s\-–,\/()]+/g, ' ').trim();
+}
+function _cvRank(p) {
+  var t = String(p.name || '') + ' ' + String(p.code || '');
+  if (/שחור|black|(?:^|[^a-z])(bk|blk)(?:[^a-z]|$)/i.test(t)) return 0;
+  if (/לבן|white|(?:^|[^a-z])(wh|wt|wht)(?:[^a-z]|$)/i.test(t)) return 1;
+  if (!_CV_COLOR_RE.test(String(p.name || ''))) { _CV_COLOR_RE.lastIndex = 0; return 0; } // בלי צבע בשם = בדרך כלל השחור/הבסיסי
+  _CV_COLOR_RE.lastIndex = 0;
+  return 2;
+}
+function _groupColorVariants(list) {
+  var groups = {}, order = [];
+  list.forEach(function (p, i) {
+    var k = _cvKey(p);
+    if (!k) k = '__' + i;
+    if (!groups[k]) { groups[k] = []; order.push(k); }
+    groups[k].push({ p: p, i: i });
+  });
+  var out = [];
+  order.forEach(function (k) {
+    var g = groups[k];
+    if (g.length > 1) g.sort(function (a, b) { return (_cvRank(a.p) - _cvRank(b.p)) || (a.i - b.i); });
+    g.forEach(function (x) { out.push(x.p); });
+  });
+  return out;
+}
 function renderCards() {
   try { _syncRecentBtn(); } catch(e) {}
   try { _syncRestockBtn(); } catch(e) {}
@@ -9427,6 +9457,11 @@ function renderCards() {
     return (b.added_order||0) - (a.added_order||0);
   });
 
+  // 10/12/26 (מרקו): אותו דגם בצבעים שונים מוצג במקבץ אחד — שחור, לבן, ואחריהם שאר הצבעים.
+  // לא חל על מיון מפורש (מחיר/מלאי/שם), חיפוש עמוק, "נרכש לאחרונה" ומותגים עם סדר קבוע.
+  if (!['priceAsc','priceDesc','stockDesc','name'].includes(sort) && !(searchTerm && parseDeepQuery(searchTerm).deep) && currentFilter !== 'recentlyBought' && !['steelseries','glorious','jabra','beyerdynamic_lifestyle','newtec'].includes(currentBrand)) {
+    try { products = _groupColorVariants(products); } catch (e) {}
+  }
   document.getElementById('countDisplay').textContent = products.length;
   // עדכן live region לקורא מסך
   var liveEl = document.getElementById('a11y-live');
