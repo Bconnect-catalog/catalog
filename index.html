@@ -2265,6 +2265,8 @@ function _retNewPage() {
   var brs = {}; (_retData || []).forEach(function (r) { if (r.chain === c.id && r.branch) brs[r.branch] = 1; });
   b.innerHTML = _retLogoHtml(c) +
     '<div class="ret-dochead">החזרה שקיימת בסניף ולא נשלחה ע"י מעיין — הקם אותה כאן, ואחר כך סמן נאסף ומסירה כרגיל.</div>' +
+    '<div class="ret-file" style="margin:0 0 10px"><label class="ret-fbtn">📄 טען תעודה מקובץ PDF<input type="file" accept="application/pdf,.pdf" onchange="_retFilePick(this)"></label>' +
+    '<span class="ret-meta">תעודה שהסניף שלח (וואטסאפ / מייל) — מספר, סניף ופריטים יתמלאו לבד</span></div>' +
     '<div class="ret-form">' +
     '<label>סניף *<input id="retNBr" list="retNBrList" value="' + _retEsc(n.branch) + '" oninput="_retNew.branch=this.value" autocomplete="off"></label>' +
     '<datalist id="retNBrList">' + Object.keys(brs).sort().map(function (x) { return '<option value="' + _retEsc(x) + '">'; }).join('') + '</datalist>' +
@@ -2280,6 +2282,233 @@ function _retNewPage() {
     '<div class="ret-tools" style="margin-top:10px"><button type="button" onclick="_retNewAdd({bc:\'\',desc:\'\'})">➕ שורה ידנית</button><span></span></div>' +
     '<div class="ret-save"><button type="button" id="retNSave" onclick="_retCreate()">💾 הקם תעודה</button><span id="retNMsg"></span></div></div>';
   _retNewSug(); _retNewItems();
+}
+/* ══ טעינת תעודת רשת מקובץ PDF (13/12/26) ══
+   תעודה שהסניף שלח ישירות (וואטסאפ / מייל), לא דרך מעיין: בוחרים PDF במסך "תעודה חדשה" והכותרת והפריטים מתמלאים.
+   הקריאה בדפדפן (pdf.js, כמו ייבוא הזמנה מ-PDF). נבדק 13/12/26 על 106 תעודות אמיתיות של מחסני חשמל, קרביץ ובאג
+   מול returns_scan.py — זהה. ⚠️ בלי ניחושים (מרקו 13/12/26): ברקוד רק מעמודת הברקוד בתעודה או מקובץ מפתח של הרשת
+   (vendor/<רשת>_sku.json: מק"ט/פריט של הרשת → ברקוד — מחסני חשמל; אופיס דיפו כשמרקו יעלה מפתח). לא נמצא = שורה בלי
+   ברקוד עם אזהרה. כמות שלא נמצאה = 0 (השמירה חוסמת). סניף שלא כתוב בתעודה (באג) = ידני. PDF סרוק — הזנה ידנית. */
+function _retPdfTokens(buf, cb) {
+  _pdfLib(function (lib) {
+    lib.getDocument({data: buf}).promise.then(function (doc) {
+      var ps = []; for (var i = 1; i <= doc.numPages; i++) ps.push(i);
+      return Promise.all(ps.map(function (n) {
+        return doc.getPage(n).then(function (pg) {
+          var vp = pg.getViewport({scale: 1});
+          return pg.getTextContent().then(function (tc) {
+            return tc.items.filter(function (it) { return String(it.str || '').trim(); }).map(function (it) {
+              return {s: String(it.str), x0: it.transform[4], x1: it.transform[4] + (it.width || 0), y: (n - 1) * 100000 + vp.height - it.transform[5], pg: n};
+            });
+          });
+        });
+      }));
+    }).then(function (pp) { cb([].concat.apply([], pp)); }).catch(function (e) { cb(null, (e && e.message) || String(e)); });
+  });
+}
+var _retKeyMaps = {};   // מפתחות מק"ט רשת → ברקוד, לפי רשת
+function _retKeyFor(chain, cb) {
+  var f = {machsanei: 'machsanei_sku', officedepot: 'officedepot_sku'}[chain];
+  if (!f) return cb({});
+  if (_retKeyMaps[chain]) return cb(_retKeyMaps[chain]);
+  fetch('vendor/' + f + '.json?v=1').then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(function (m) { _retKeyMaps[chain] = m || {}; if (chain === 'machsanei') _retSkuMap = _retKeyMaps[chain]; cb(_retKeyMaps[chain]); })
+    .catch(function () { cb({}); });
+}
+function _retFilePick(inp) {
+  var f = inp.files && inp.files[0]; inp.value = ''; if (!f || !_retNew) return;
+  if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { _retInfo('קובץ לא נתמך', 'אפשר לטעון תעודה מקובץ PDF בלבד.<br>צילום או תמונה של תעודה — הזן את הפריטים ידנית.'); return; }
+  var msg = document.getElementById('retNMsg'); if (msg) msg.textContent = '📄 קורא את הקובץ…';
+  var go = function (key) {
+    var rd = new FileReader();
+    rd.onload = function () {
+      _retPdfTokens(new Uint8Array(rd.result), function (toks, err) {
+        if (msg) msg.textContent = '';
+        if (err) { _retInfo('לא הצלחתי לקרוא את הקובץ', _retEsc(err)); return; }
+        _retFileApply(toks, key || {});
+      });
+    };
+    rd.readAsArrayBuffer(f);
+  };
+  _retKeyFor(_retNew.chain, go);
+}
+function _retFileApply(toks, key) {
+  var n = _retNew, c = _retChain(n.chain); if (!n || !c) return;
+  var r = _retPdfParse(toks, {skuMap: key || {}});
+  if (r.scanned) { _retInfo('הקובץ סרוק', 'זו תעודה סרוקה או צילום — אין בה טקסט לקריאה.<br>הזן את מספר התעודה והפריטים ידנית, או בקש מהסניף את קובץ ה-PDF המקורי מהמערכת (לא סריקה).'); return; }
+  if (r.chain && r.chain !== n.chain) {
+    var oc = _retChain(r.chain);
+    _retInfo('תעודה של רשת אחרת', 'הקובץ הוא תעודה של <b>' + _retEsc(oc ? oc.name : r.chain) + '</b>, ואתה בתעודה חדשה של <b>' + _retEsc(c.name) + '</b>.<br>חזור ופתח תעודה חדשה ברשת הנכונה.'); return;
+  }
+  if (r.retNo) {
+    var ex = (_retData || []).filter(function (x) { return x.chain === n.chain && String(x.retNo) === r.retNo; })[0];
+    if (ex) { _retInfo('התעודה כבר קיימת', 'תעודה <b dir="ltr">' + _retEsc(r.retNo) + '</b> של ' + _retEsc(c.name) + ' כבר נמצאת ברשימה' + (ex.branch ? ' (סניף ' + _retEsc(ex.branch) + ')' : '') + (ex.status ? ' — ' + _retEsc(ex.status) : '') + '.<br>אין צורך להקים אותה שוב.'); return; }
+  }
+  var merged = [], byBc = {};   // אותו ברקוד בכמה שורות → שורה אחת (אחרת השמירה חוסמת "פעמיים עם אותו מחסן")
+  r.items.forEach(function (it) {
+    var q = it.qty > 0 ? it.qty : 0, p = it.bc ? _retProdByBc(it.bc) : null;
+    if (it.bc && byBc[it.bc]) { byBc[it.bc].qty += q; return; }
+    var row = {code: it.code || '', bc: it.bc || '', sku: (n.chain === 'machsanei' || n.chain === 'officedepot') ? (it.sku || '') : '', desc: p ? _retProdName(p) : (it.desc || ''), qty: q, wh: n.whAll || '', nq: !(it.qty > 0), nc: !p, nb: !it.bc};
+    merged.push(row); if (it.bc) byBc[it.bc] = row;
+  });
+  var apply = function () {
+    var brOld = String(n.branch || '').trim();
+    if (r.retNo) n.retNo = r.retNo;
+    if (r.branch) n.branch = r.branch;
+    if (r.date) n.date = r.date;
+    n.items = merged.map(function (x) { return {bc: x.bc, sku: x.sku, desc: x.desc, qty: x.qty, wh: x.wh}; });
+    _retNewPage();
+    var tq = merged.reduce(function (s, x) { return s + x.qty; }, 0), nq = merged.filter(function (x) { return x.nq; });
+    var nb = merged.filter(function (x) { return x.nb; }), nc = merged.filter(function (x) { return !x.nb && x.nc; });
+    var w = [];
+    if (!merged.length) w.push('לא מצאתי פריטים בקובץ — הוסף אותם ידנית.');
+    if (nb.length) w.push(nb.length + ' שורות בלי ברקוד' + (n.chain === 'officedepot' && !Object.keys(key || {}).length ? ' (אין עדיין קובץ מפתח לאופיס דיפו)' : '') + ': ' +
+      nb.map(function (x) { return _retEsc(x.sku ? 'פריט ' + x.sku : (x.code || x.desc || '?')) + (x.code && x.sku ? ' / ' + _retEsc(x.code) : ''); }).join(', ') + ' — הזן ברקוד ידנית.');
+    if (nc.length) w.push(nc.length + ' ברקודים לא נמצאו בקטלוג (' + nc.map(function (x) { return _retEsc(x.bc); }).join(', ') + ') — השלם תיאור.');
+    if (nq.length) w.push('ל-' + nq.length + ' שורות לא נמצאה כמות — מלא כמות (אי אפשר לשמור עם 0).');
+    if (r.total != null && Math.abs(r.total - tq) > 0.01) w.push('בתעודה רשום סה"כ ' + r.total + ' יח\', ונקלטו ' + tq + ' — בדוק מול הקובץ.');
+    if (!r.retNo) w.push('לא נמצא מספר תעודה — מלא ידנית.');
+    if (!r.branch) w.push('לא נמצא שם הסניף — מלא ידנית.');
+    else if (brOld && brOld !== r.branch) w.push('הסניף בקובץ הוא <b>' + _retEsc(r.branch) + '</b> (נפתח מסניף ' + _retEsc(brOld) + ').');
+    _retInfo('📄 נטען מהקובץ',
+      (r.retNo ? 'תעודה <b dir="ltr">' + _retEsc(r.retNo) + '</b>' : 'תעודה') + (r.branch ? ' · סניף <b>' + _retEsc(r.branch) + '</b>' : '') +
+      '<br>' + merged.length + ' פריטים · ' + tq + ' יח\'' +
+      (w.length ? '<div style="margin-top:8px;color:#ffcf6b">⚠️ ' + w.join('<br>⚠️ ') + '</div>' : '') +
+      '<div style="margin-top:8px">בדוק מול הקובץ, בחר מחסן קליטה ולחץ <b>💾 הקם תעודה</b>.</div>');
+  };
+  if (n.items.length) _retAsk('להחליף את הפריטים?', 'בתעודה כבר יש ' + n.items.length + ' פריטים. הפריטים מהקובץ יחליפו אותם.', 'החלף בפריטים מהקובץ', apply);
+  else apply();
+}
+/* ══ קריאת תעודת החזרה של רשת מ-PDF (13/12/26) ══
+   tokens = [{s, x0, x1, y, pg}] מ-pdf.js (y גדל כלפי מטה, עמוד n מוסט ב-100000).
+   כותרות (מספר, סניף, תאריך) — לפי תבנית הרשת; שורות פריטים — לפי מיקום: כל ברקוד (8–14 ספרות) מתחת
+   לשורת הכותרת "כמות" הוא שורה, והכמות = המספר באותה שורה שהכי קרוב אופקית לכותרת "כמות".
+   פורמט מחסני חשמל הישן (בלי ברקוד): שורה ".N" + מק"ט רשת. */
+function _retPdfParse(toks, ctx) {
+  ctx = ctx || {};
+  // פריט טקסט עם רווחים ("1.00 DRIVE", "WHITE 5707055029066") — מפוצל למילים עם מיקום יחסי
+  var words = [].concat.apply([], toks.map(function (t) {
+    var s = String(t.s || ''); if (!/\S\s+\S/.test(s.trim())) return [t];
+    var out = [], re = /\S+/g, w, n = s.length || 1, W = (t.x1 - t.x0);
+    while ((w = re.exec(s))) out.push({s: w[0], x0: t.x0 + W * w.index / n, x1: t.x0 + W * (w.index + w[0].length) / n, y: t.y, pg: t.pg});
+    return out;
+  }));
+  var NUM = /^\d+(?:\.\d+)?$/;
+  // 1. שורות טקסט (לפי גובה), מימין לשמאל
+  var sorted = toks.slice().sort(function (a, b) { return a.y - b.y || b.x0 - a.x0; }), lines = [];
+  sorted.forEach(function (t) {
+    var L = lines[lines.length - 1];
+    if (L && L.pg === t.pg && Math.abs(t.y - L.y) <= 3) L.t.push(t); else lines.push({y: t.y, pg: t.pg, t: [t]});
+  });
+  var text = lines.map(function (L) { return L.t.sort(function (a, b) { return b.x0 - a.x0; }).map(function (t) { return t.s.trim(); }).join(' '); }).join('\n');
+  var m, D = '(\\d{2}\\/\\d{2}\\/\\d{2,4})';
+  function iso(s) { var q = /(\d{2})\/(\d{2})\/(\d{2,4})/.exec(s || ''); if (!q) return ''; return (q[3].length === 2 ? '20' + q[3] : q[3]) + '-' + q[2] + '-' + q[1]; }
+  function rx(re) { var q = re.exec(text); return q ? q[1].trim() : ''; }
+  // 2. זיהוי הרשת
+  var chain = '';
+  if (/קרביץ|תעודת החזרה לספק מספר|\bVR\d{8,}/.test(text)) chain = 'kravitz';
+  else if (/אלקטרה קמעונאות|הוראת החזרה|החזרת מלאי לספק/.test(text)) chain = 'machsanei';
+  else if (/באג מולטיסיסטם/.test(text)) chain = 'bug';
+  else if (/אופיס\s*3000|3000\s*אופיס/.test(text)) chain = 'officedepot';
+  var retNo = '', branch = '', date = '';
+  if (chain === 'kravitz') {
+    retNo = rx(/\b(VR\d{8,})/);
+    branch = rx(/סניף:\s*([^\n]+)/);
+    date = iso(rx(new RegExp('תאריך התעודה:?\\s*' + D)));
+  } else if (chain === 'machsanei') {
+    retNo = rx(/הוראת החזרה מס'?\s*:?\s*(\d{6,})/) || rx(/מספר תעודת משלוח\s*:?\s*(\d{6,})/);
+    branch = rx(/סניף\s*:\s*([^,\n]+?)\s*(?:,|טלפון|\n)/) || rx(/מחסן\s*:\s*\d+\s*-\s*([^\n]+?)\s*(?:מספר|\n|$)/);
+    branch = branch.replace(/^מח'?\s+/, '').replace(/^ראשי\s+/, '').trim();
+    date = iso(rx(new RegExp('מיום\\s*:?\\s*' + D)) || rx(new RegExp('תאריך תנועה\\s*:?\\s*' + D)));
+  } else if (chain === 'bug') {
+    retNo = rx(/חשבונית מס לספק\s*:?\s*(\d{6,})/);   // שם הסניף לא מופיע בתעודת באג — ממלאים ידנית
+  } else if (chain === 'officedepot') {   // אופיס דיפו (אופיס 3000, קומקס): מספר = אסמכתא; סניף = "הוחזר ממחסן: 54 (תל אביב-מגדל שלום)"
+    retNo = rx(/אסמכתא\s*:?\s*(\d{5,})/) || rx(/תעודת החזר\s*\n?\s*(\d{5,})/);
+    branch = rx(/הוחזר ממחסן\s*:?\s*\d*\s*[()]\s*([^()\n]+?)\s*[()]/);
+  }
+  if (!date) date = iso(rx(new RegExp(D)));
+  // 3. כותרת "כמות" בכל עמוד
+  var heads = {};
+  toks.forEach(function (t) {
+    var s = t.s.trim(); if (!/^כמות/.test(s)) return;
+    var below = toks.some(function (u) { return u.pg === t.pg && /^להחזרה/.test(u.s.trim()) && Math.abs(u.y - t.y) < 14 && Math.abs((u.x0 + u.x1) / 2 - (t.x0 + t.x1) / 2) < 20; });
+    var h = heads[t.pg], pri = (/להחזרה/.test(s) || below) ? 2 : (s === 'כמות' ? 1 : 0);
+    if (!h || pri > h.pri) heads[t.pg] = {x: (t.x0 + t.x1) / 2, y: t.y, pri: pri};
+  });
+  var supHead = {}, bcHead = {};   // כותרות "מקט ספק" (אופיס דיפו — להצגה בלבד) ו"ברקוד" / "מקט באג" (עמודת הברקוד)
+  toks.forEach(function (t) {
+    var s = t.s.trim(); if (!heads[t.pg] || Math.abs(t.y - heads[t.pg].y) > 6) return;
+    if (/^מק['"]?ט ספק$/.test(s)) supHead[t.pg] = t;
+    if (/^(ברקוד|מק['"]?ט באג)$/.test(s)) bcHead[t.pg] = (t.x0 + t.x1) / 2;
+  });
+  // ברקוד בשורה: רק מעמודת הברקוד (הקרוב לכותרת). בלי כותרת — רק אם יש בשורה ברקוד אחד בדיוק; אחרת ריק (לא מנחשים)
+  function pickBc(list, pg) {
+    list = list.filter(function (t) { return /^\*?\d{12,14}\*?$/.test(t.s.trim()); });
+    if (bcHead[pg] != null) list = list.filter(function (t) { return Math.abs((t.x0 + t.x1) / 2 - bcHead[pg]) < 60; });
+    if (list.length !== 1) return null;
+    return list[0];
+  }
+  // 4. עוגני שורות: עמודת מספר השורה (הימנית, 1,2,3… ברצף); בלי עמודה כזו — כל ברקוד
+  var anchors = [], expect = 1;
+  Object.keys(heads).map(Number).sort(function (a, b) { return a - b; }).forEach(function (pg) {
+    var h = heads[pg], below = words.filter(function (t) { return t.pg === pg && t.y > h.y + 3; });
+    var maxX = Math.max.apply(null, below.map(function (t) { return t.x0; }).concat([0]));
+    below.filter(function (t) { return /^\.?\d{1,3}$/.test(t.s.trim()) && t.x0 >= maxX - 30; })
+      .sort(function (a, b) { return a.y - b.y; })
+      .forEach(function (t) { if (parseInt(t.s.trim().replace('.', ''), 10) === expect) { anchors.push({t: t, rowNo: true}); expect++; } });
+  });
+  if (!anchors.length) {
+    words.forEach(function (t) {
+      var h = heads[t.pg]; if (!h || t.y <= h.y + 3) return;
+      var b = /^\*?(\d{8,14})\*?$/.exec(t.s.trim());
+      if (b) anchors.push({t: t, bc: b[1]});
+    });
+    if (anchors.some(function (a) { return a.bc.length >= 12; })) anchors = anchors.filter(function (a) { return a.bc.length >= 12; });
+    // שורה עם כמה ברקודים (באג: ברקוד גם בתיאור) — עוגן אחד לשורה; הברקוד נקבע לפי עמודת הברקוד
+    var rows = [];
+    anchors.sort(function (a, b) { return a.t.y - b.t.y; }).forEach(function (a) {
+      var r = rows.filter(function (g) { return g.pg === a.t.pg && Math.abs(g.y - a.t.y) <= 8; })[0];
+      if (r) r.list.push(a.t); else rows.push({pg: a.t.pg, y: a.t.y, list: [a.t]});
+    });
+    anchors = rows.map(function (g) { var t = pickBc(g.list, g.pg); return {t: t || g.list[0], bc: t ? t.s.trim().replace(/\*/g, '') : '', amb: !t}; });
+  }
+  anchors.sort(function (a, b) { return a.t.y - b.t.y; });
+  var items = [];
+  anchors.forEach(function (a) {
+    var h = heads[a.t.pg], row = words.filter(function (t) { return t.pg === a.t.pg && Math.abs(t.y - a.t.y) <= 8 && t !== a.t; }),
+        orow = toks.filter(function (t) { return t.pg === a.t.pg && Math.abs(t.y - a.t.y) <= 8; });
+    // כמות: מספר בעמודת "כמות" (±28 נק' אופקית), הקרוב ביותר בגובה — ושהעוגן הזה הוא הקרוב אליו
+    var best = null;
+    words.forEach(function (t) {
+      var s = t.s.trim(); if (t.pg !== a.t.pg || !NUM.test(s) || t === a.t) return;
+      var dx = Math.abs((t.x0 + t.x1) / 2 - h.x), dy = Math.abs(t.y - a.t.y); if (dx > 28 || dy > 12) return;
+      var mine = anchors.every(function (o) { return o === a || o.t.pg !== t.pg || Math.abs(o.t.y - t.y) >= dy; });
+      if (mine && (!best || dy + dx / 10 < best.d)) best = {d: dy + dx / 10, v: parseFloat(s)};
+    });
+    var bc = a.bc || '';
+    if (a.rowNo) { var bt = pickBc(row, a.t.pg); bc = bt ? bt.s.trim().replace(/\*/g, '') : ''; }
+    var sku = '';   // מק"ט / פריט של הרשת (5–7 ספרות, העמודה הימנית) — לברקוד רק דרך קובץ מפתח (ctx.skuMap)
+    row.forEach(function (t) { var s = t.s.trim(); if (/^\d{5,7}$/.test(s) && s !== bc && (!sku || t.x0 > sku.x0)) sku = {s: s, x0: t.x0}; });   // הימני ביותר
+    sku = sku ? sku.s : '';
+    if (!bc && sku && ctx.skuMap && ctx.skuMap[sku]) bc = ctx.skuMap[sku];
+    var code = '', sh = supHead[a.t.pg];
+    if (sh) orow.forEach(function (t) {   // קוד ספק (להצגה בלבד): טקסט בלי עברית בין עמודת הכמות לסוף כותרת "מקט ספק"
+      var c = (t.x0 + t.x1) / 2, s = t.s.trim();
+      if (!code && c > h.x + 15 && c < sh.x1 + 15 && !/[\u0590-\u05FF]/.test(s) && !NUM.test(s)) code = s;
+    });
+    var desc = orow.filter(function (t) { var s = t.s.trim(); return !NUM.test(s) && !/^[₪*.,:\-\/]+$/.test(s) && !/^₪/.test(s) && !/^\.\d+$/.test(s) && !/^\*?\d{8,14}\*?$/.test(s); })
+      .sort(function (x, y) { return x.y - y.y || y.x0 - x.x0; }).map(function (t) { return t.s.trim(); }).join(' ')
+      .replace(/\*?\d{8,14}\*?/g, ' ').replace(/(^|\s)\d+\.\d+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    items.push({bc: bc, sku: sku, code: code, qty: best ? best.v : 0, desc: desc, amb: !!a.amb});
+  });
+  // 5. סה"כ כמות (מחסני חשמל) — לבדיקה
+  var total = null;
+  lines.forEach(function (L) {
+    var txt = L.t.map(function (t) { return t.s; }).join(' '); if (!/סה['"]{1,2}כ|סה''כ/.test(txt) || !heads[L.pg] || L.y <= heads[L.pg].y) return;
+    L.t.forEach(function (t) { var s = t.s.trim(); if (NUM.test(s) && Math.abs((t.x0 + t.x1) / 2 - heads[L.pg].x) < 25) total = parseFloat(s); });
+  });
+  var chars = toks.reduce(function (n, t) { return n + t.s.trim().length; }, 0);
+  return {chain: chain, retNo: retNo, branch: branch, date: date, items: items, total: total, scanned: chars < 30};
 }
 function _retNewSug() {
   var s = document.getElementById('retNSug'); if (!s) return;
@@ -2358,6 +2587,8 @@ function _retCreate() {
   if (!String(n.branch).trim()) { alert('חסר שם סניף.'); return; }
   if (!String(n.retNo).trim()) { alert('חובה למלא מספר תעודת החזרה של הרשת.'); var f = document.getElementById('retNNo'); if (f) f.focus(); return; }
   if (!items.length) { alert('הוסף לפחות פריט אחד.'); return; }
+  var nq0 = items.filter(function (it) { return !(Number(it.qty) > 0); }).length;   // שורה מקובץ בלי כמות (13/12/26)
+  if (nq0) { alert(nq0 === 1 ? 'לשורה אחת אין כמות — מלא כמות.' : 'ל-' + nq0 + ' שורות אין כמות — מלא כמות.'); return; }
   var nw = items.filter(function (it) { return !it.wh; }).length;
   if (nw) { alert(nw === 1 ? 'לפריט אחד לא נבחר מחסן קליטה.' : 'ל-' + nw + ' פריטים לא נבחר מחסן קליטה.'); return; }
   if (_retWhMix(items.map(function (it) { return it.wh; }))) { alert(RET_WH20_MSG); return; }
