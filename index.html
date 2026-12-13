@@ -2840,7 +2840,6 @@ function _retClose() { _retFlip('returns', 'home', -1); }
     <button class="filter-btn filter-drop" onclick="setFilter('sale',this)">ירידת מחיר 📉</button>
     <button class="filter-btn" id="newFilterBtn" onclick="setFilter('isNew',this)">חדש 🆕</button>
     <button class="filter-btn" onclick="setFilter('comingSoon',this)">חדש בקרוב 🔜</button>
-    <button class="filter-btn" onclick="setFilter('hasOrder',this)">הזמנה שלי 🛒</button>
     <button class="filter-btn filter-recent" id="recentBoughtBtn" style="display:none" onclick="setFilter('recentlyBought',this)">נרכש לאחרונה 🟢</button>
   </div>
   <div class="cats-row" id="catsRow" role="navigation" aria-label="סינון קטגוריות"></div>
@@ -17240,7 +17239,7 @@ function loadBrand(brandId) {
   
   const brand = BRANDS.find(b => b.id === brandId);
   if (brandId === 'myorder') {
-    document.getElementById('catalogBrandLogoWrap').innerHTML = '<div style="background:linear-gradient(135deg,#0b3d2a,#145c3e);border:1px solid #2ec58a;border-radius:10px;padding:5px 12px;display:flex;align-items:center;gap:6px;height:34px;box-sizing:border-box"><span style="font-size:1rem">🛒</span><span style="font-size:.8rem;font-weight:800;color:#b9f3d6">ההזמנה שלי · כל המותגים</span></div>';
+    document.getElementById('catalogBrandLogoWrap').innerHTML = '<div style="display:flex;align-items:center;height:34px;font-size:.95rem;font-weight:800;color:inherit;white-space:nowrap">ההזמנה שלי</div>';
   } else if (brandId === 'promo') {
     document.getElementById('catalogBrandLogoWrap').innerHTML = `<div style="background:linear-gradient(135deg,#2a1a00,#3d2500);border:1px solid #c8860a;border-radius:10px;padding:4px 10px;display:flex;align-items:center;gap:6px;height:36px;cursor:pointer" onclick="goHome()">
       <span style="font-size:1rem">🔥</span>
