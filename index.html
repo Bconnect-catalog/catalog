@@ -2799,7 +2799,7 @@ function _retClose() { _retFlip('returns', 'home', -1); }
         <span class="count-badge" style="font-size:.75rem;padding:3px 8px"><span id="countDisplay">0</span> מוצרים</span>
       </div>
       <div class="topbar-right">
-        <div class="mini-cart" id="miniCart" aria-label="עגלת הזמנה" role="status" onclick="showCartSummary()" style="display:none">
+        <div class="mini-cart" id="miniCart" aria-label="עגלת הזמנה — הצגת ההזמנה מכל המותגים" role="button" tabindex="0" onclick="_miniCartClick()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_miniCartClick();}" style="display:none">
           <span class="mini-cart-icon">🛒</span>
           <div class="mini-cart-info">
             <span class="mini-cart-units"><span id="miniCartUnits">0</span> פריטים</span>
@@ -8772,6 +8772,8 @@ function checkNewBlink() {
 }
 
 function setFilter(filter, btn) {
+  // 10/12/26: "הזמנה שלי" מציג את כל ההזמנה מכל המותגים (מסך myorder), לא רק את המותג הפתוח
+  if (filter === 'hasOrder' && currentBrand !== 'myorder') { openMyOrderView(); return; }
   // עדכן URL hash
   try {
     var base = window.location.origin + window.location.pathname;
@@ -9309,7 +9311,9 @@ function renderCards() {
   const _aoHide = {};
   BRANDS.forEach(function(b){ if (isBrandBlockedForCurrentUser(b.id) && (b.agentOnly || b.onlyUsers)) _aoHide[b.id] = 1; });
   let products = PRODUCTS.filter(p => {
-    if (_aoHide[_brandLabelToId[p.brand_label]] && !(currentBrand === 'clearance' && _aoClearanceOpen(p))) return false;
+    // מוצר של מותג לסוכנים בלבד שהסוכן הוסיף להזמנה — הלקוח רואה אותו במסך "ההזמנה שלי"
+    if (_aoHide[_brandLabelToId[p.brand_label]] && !(currentBrand === 'clearance' && _aoClearanceOpen(p)) && !(currentBrand === 'myorder' && orders[p.barcode])) return false;
+    if (currentBrand === 'myorder' && window._moBrand && window._moBrand !== 'all' && _myOrderBrandKey(p) !== window._moBrand) return false;
     const stockNum = (p.incoming_qty > 0) ? p.incoming_qty : getStockNum(p.stock);
     if (currentFilter === 'inStock' && stockNum === 0 && !p.coming_soon) return false;
     if (currentFilter === 'high' && getStockNum(p.stock) <= 200) return false;
@@ -9459,6 +9463,11 @@ function renderCards() {
 
   // 10/12/26 (מרקו): אותו דגם בצבעים שונים מוצג במקבץ אחד — שחור, לבן, ואחריהם שאר הצבעים.
   // לא חל על מיון מפורש (מחיר/מלאי/שם), חיפוש עמוק, "נרכש לאחרונה" ומותגים עם סדר קבוע.
+  if (currentBrand === 'myorder' && !['priceAsc','priceDesc','stockDesc','name'].includes(sort)) {
+    var _moIdx = {}; _myOrderBrandList().forEach(function(b, i){ _moIdx[b.key] = i; });
+    var _moPos = new Map(); PRODUCTS.forEach(function(p, i){ _moPos.set(p, i); });
+    products.sort(function(a, b){ return ((_moIdx[_myOrderBrandKey(a)] || 0) - (_moIdx[_myOrderBrandKey(b)] || 0)) || (_moPos.get(a) - _moPos.get(b)); });
+  }
   if (!['priceAsc','priceDesc','stockDesc','name'].includes(sort) && !(searchTerm && parseDeepQuery(searchTerm).deep) && currentFilter !== 'recentlyBought' && !['steelseries','glorious','jabra','beyerdynamic_lifestyle','newtec'].includes(currentBrand)) {
     try { products = _groupColorVariants(products); } catch (e) {}
   }
@@ -17102,6 +17111,57 @@ renderCards();
 
 
 
+// ── 10/12/26: מסך "ההזמנה שלי" — כל שורות ההזמנה (כולל טיוטה ששוחזרה) ככרטיסים, מכל המותגים ──
+// עותק אחד לכל ברקוד (הראשון ב-ALL_PRODUCTS הוא החי), כולל פריט חופשי; בלי משלוח/בונוס אחוזים.
+function _myOrderProducts() {
+  var seen = {}, out = [];
+  ALL_PRODUCTS.forEach(function(p){
+    if (!p || !p.barcode || seen[p.barcode] || !orders[p.barcode]) return;
+    if (p.barcode === '__shipping__' || p.__pct_bonus) return;
+    seen[p.barcode] = 1; out.push(p);
+  });
+  return out;
+}
+function _myOrderBrandKey(p) { return p.__free ? 'פריט חופשי' : String(p.brand_label || 'אחר'); }
+function _myOrderBrandOf(k) {
+  var l = String(k).toLowerCase().replace(/\s+/g, '');
+  for (var i = 0; i < BRANDS.length; i++) {
+    var b = BRANDS[i];
+    if (b.id === l || String(b.name).toLowerCase().replace(/\s+/g, '') === l || b.id === l.replace('&', '')) return {i: i, name: b.name};
+  }
+  if (l === 'beyerdynamic') return {i: BRANDS.findIndex(function(b){ return b.id === 'beyerdynamic_pro'; }), name: 'beyerdynamic'};
+  return null;
+}
+function _myOrderBrandList() {
+  var seen = {}, list = [];
+  PRODUCTS.forEach(function(p){ var k = _myOrderBrandKey(p); if (!seen[k]) { seen[k] = 1; var m = _myOrderBrandOf(k);
+    list.push({key: k, label: k === 'פריט חופשי' ? 'פריט חופשי' : (m ? m.name : k), rank: k === 'פריט חופשי' ? 999 : (m ? m.i : 500)}); } });
+  list.sort(function(a, b){ return a.rank - b.rank; });
+  return list;
+}
+function _buildMyOrderBrandBar() {
+  var cr = document.getElementById('catsRow'); if (!cr) return;
+  var list = _myOrderBrandList();
+  var cur = window._moBrand || 'all';
+  // טבלת הסיכום הישנה (משלוח, סה"כ) — נפתחת מכאן, כי כפתור העגלה מציג עכשיו את הכרטיסים
+  var sum = '<button class="cat-btn" onclick="showCartSummary()" style="background:#1a9a5c;color:#fff;border-color:#1a9a5c;font-weight:800">📋 סיכום ההזמנה</button>';
+  if (list.length < 2) { cr.innerHTML = sum; return; }
+  cr.innerHTML = sum + '<button class="cat-btn-all' + (cur === 'all' ? ' active' : '') + '" onclick="_setMyOrderBrand(\'all\')">כל המותגים</button>' +
+    list.map(function(b){ var k = b.key.replace(/[<>"']/g, ''); return '<button class="cat-btn' + (cur === b.key ? ' active' : '') + '" onclick="_setMyOrderBrand(this.dataset.k)" data-k="' + k + '">' + String(b.label).replace(/[<>"']/g, '') + '</button>'; }).join('');
+}
+function _setMyOrderBrand(k) { window._moBrand = k || 'all'; _buildMyOrderBrandBar(); renderCards(); }
+// כפתור העגלה: פותח את מסך ההזמנה; אם כבר בו — את טבלת הסיכום
+function _miniCartClick() {
+  var cat = document.getElementById('page-catalog');
+  if (currentBrand === 'myorder' && cat && cat.classList.contains('active')) { showCartSummary(); return; }
+  openMyOrderView();
+}
+function openMyOrderView() {
+  var has = Object.keys(orders || {}).some(function(bc){ return orders[bc] > 0 && bc !== '__shipping__'; });
+  if (!has) { alert('ההזמנה ריקה — עדיין לא נוספו מוצרים'); return; }
+  loadBrand('myorder');
+}
+
 function loadBrand(brandId) {
   // עדכן URL hash לdeep link
   try { history.replaceState(null,'','#brand='+brandId); } catch(e){}
@@ -17114,7 +17174,7 @@ function loadBrand(brandId) {
   currentBrand = brandId;
   // נשמר כדי שפתיחה הבאה תחזור לאותו מותג — הקיצור דרך במסך הבית
   // נפתח בלי hash, ולכן ה-deep link לבדו לא מספיק.
-  try { localStorage.setItem('bc_last_brand', brandId); } catch(e) {}
+  try { if (brandId !== 'myorder') localStorage.setItem('bc_last_brand', brandId); } catch(e) {}
     /* צבע המבטא של הפנים מתחלף לפי המותג — הטאבים, שולי הכרטיס ובריכת
        האור מתחת למוצר. חוזר לטורקיז ב-goHome. */
     try { document.documentElement.style.setProperty('--br',
@@ -17174,10 +17234,14 @@ function loadBrand(brandId) {
     PRODUCTS = ALL_PRODUCTS.filter(function(p){return typeof p.clearance_price==='number'&&p.clearance_price>0;}); IMG = ALL_IMGS;
   } else if (brandId === 'defunc') {
     PRODUCTS = CLEARANCE_PRODUCTS.filter(p => p.brand_label === 'Defunc'); IMG = CLEARANCE_IMG;
+  } else if (brandId === 'myorder') {
+    PRODUCTS = _myOrderProducts(); IMG = ALL_IMGS; window._moBrand = 'all';
   }
   
   const brand = BRANDS.find(b => b.id === brandId);
-  if (brandId === 'promo') {
+  if (brandId === 'myorder') {
+    document.getElementById('catalogBrandLogoWrap').innerHTML = '<div style="background:linear-gradient(135deg,#0b3d2a,#145c3e);border:1px solid #2ec58a;border-radius:10px;padding:5px 12px;display:flex;align-items:center;gap:6px;height:34px;box-sizing:border-box"><span style="font-size:1rem">🛒</span><span style="font-size:.8rem;font-weight:800;color:#b9f3d6">ההזמנה שלי · כל המותגים</span></div>';
+  } else if (brandId === 'promo') {
     document.getElementById('catalogBrandLogoWrap').innerHTML = `<div style="background:linear-gradient(135deg,#2a1a00,#3d2500);border:1px solid #c8860a;border-radius:10px;padding:4px 10px;display:flex;align-items:center;gap:6px;height:36px;cursor:pointer" onclick="goHome()">
       <span style="font-size:1rem">🔥</span>
       <div style="display:flex;flex-direction:column;align-items:center;line-height:1.1">
@@ -17200,6 +17264,7 @@ function loadBrand(brandId) {
   
   // Build categories
   if (brandId === 'clearance') { currentClearanceBrand = 'all'; currentClearanceCat = 'all'; buildClearanceBrandBar(); }
+  else if (brandId === 'myorder') _buildMyOrderBrandBar();
   else if (brandId !== 'promo') buildCatsRow();
   else { var cr = document.getElementById('catsRow'); if(cr) cr.innerHTML = ''; }
   // הסתר/הראה בר תת-קטגוריות של Beyer
@@ -17226,6 +17291,10 @@ function loadBrand(brandId) {
     document.querySelectorAll('.cat-btn,.cat-btn-all').forEach(b => b.classList.remove('active'));
     setTimeout(showPromoSelector, 50);
   } else {
+    if (brandId === 'myorder') {
+      currentFilter = 'hasOrder';
+      document.querySelectorAll('.filter-btn').forEach(function(b){ b.classList.toggle('active', /setFilter\('hasOrder'/.test(b.getAttribute('onclick') || '')); });
+    }
     renderCards();
     checkNewBlink();
   }
@@ -17553,6 +17622,8 @@ function _applyDeepLink(fromHashChange){
       var catId = mCat ? decodeURIComponent(mCat[1]) : null;
       var mCBrand = hash.match(/[#&]cbrand=([^&]+)/);
       setTimeout(function(){
+        // "ההזמנה שלי" אחרי רענון: רק אם יש הזמנה; אחרת נשארים בבית
+        if (brandId === 'myorder') { if (_myOrderProducts().length) loadBrand('myorder'); else { try { history.replaceState(null, '', location.pathname); } catch(e) {} } return; }
         loadBrand(brandId);
         // קישור ישיר למותג בתוך טאב החיסולים: #brand=clearance&cbrand=jabra
         if (brandId === 'clearance' && mCBrand && currentBrand === 'clearance') {
