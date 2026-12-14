@@ -1541,6 +1541,7 @@ var BC_AUTH_TTL_DAYS = 7;
 .ret-st.c{background:#22b573;color:#fff}
 .ret-coll.ok{background:rgba(34,181,115,.22);border-color:#22b573}
 .ret-save button.ok{background:#22b573}
+.ret-save button.ret-pend{background:#fff;color:#1f6fe0;border:2px solid #1f6fe0}
 .ret-tabs{display:flex;gap:6px;margin:8px 0}
 .ret-tabs button{flex:1;padding:9px;border-radius:999px;border:1px solid rgba(45,212,214,.5);background:rgba(12,22,40,.62);color:#cfe0f2;font-weight:700;font-size:.86rem;cursor:pointer;font-family:inherit}
 .ret-tabs button.on{background:#22b573;border-color:#22b573;color:#fff}
@@ -2279,7 +2280,10 @@ function _retNewPage() {
     '<div class="ret-bar" style="border-bottom:none;padding-bottom:0"><span>פריטים</span><span class="ret-sp"></span>' + _retWhSel('_retNewWhAll(this.value)', n.whAll || '', 'מחסן קליטה לכל הפריטים').replace('>בחר מחסן<', '>בחר מחסן לכולם<') + '</div>' +
     '<div id="retNItems"></div>' +
     '<div class="ret-tools" style="margin-top:10px"><button type="button" onclick="_retNewAdd({bc:\'\',desc:\'\'})">➕ שורה ידנית</button><span></span></div>' +
-    '<div class="ret-save"><button type="button" id="retNSave" onclick="_retCreate()">💾 הקם תעודה</button><span id="retNMsg"></span></div></div>';
+    '<div class="ret-save"><button type="button" id="retNSave" onclick="_retCreate()">💾 הקם תעודה</button>' +
+    '<button type="button" id="retNPend" class="ret-pend" onclick="_retCreate(true)" title="כמו תעודה שמעיין שולחת: נשמרת פתוחה, בלי סימון פריטים ובלי מחסן — משלימים בסניף">📥 שמור כתעודה פתוחה</button>' +
+    '<span id="retNMsg"></span></div>' +
+    '<div class="ret-meta" style="margin-top:6px">📥 תעודה פתוחה — לתעודה שהגיעה מראש מהסניף: נשמרת כמו תעודה של מעיין, וסימון הפריטים, המחסן והאיסוף נעשים כשמגיעים לסניף.</div></div>';
   _retNewSug(); _retNewItems();
 }
 /* ══ טעינת תעודת רשת מקובץ PDF (13/12/26) ══
@@ -2581,20 +2585,24 @@ function _retNewItems() {
       (it.dup ? '<div class="ret-dupnote">' + _retDupNote(it) + '</div>' : '');
   }).join('');
 }
-function _retCreate() {
-  var n = _retNew, btn = document.getElementById('retNSave'), msg = document.getElementById('retNMsg');
+/* pending (14/12/26, מרקו): "שמור כתעודה פתוחה" — כמו תעודה שמעיין שולחת: פתוחה, בלי ✓ ובלי מחסן; משלימים בסניף */
+function _retCreate(pending) {
+  var n = _retNew, btn = document.getElementById(pending ? 'retNPend' : 'retNSave'), msg = document.getElementById('retNMsg');
   var items = n.items.filter(function (it) { return String(it.bc).trim() || String(it.desc).trim(); });
   if (!String(n.branch).trim()) { alert('חסר שם סניף.'); return; }
   if (!String(n.retNo).trim()) { alert('חובה למלא מספר תעודת החזרה של הרשת.'); var f = document.getElementById('retNNo'); if (f) f.focus(); return; }
   if (!items.length) { alert('הוסף לפחות פריט אחד.'); return; }
   var nq0 = items.filter(function (it) { return !(Number(it.qty) > 0); }).length;   // שורה מקובץ בלי כמות (13/12/26)
   if (nq0) { alert(nq0 === 1 ? 'לשורה אחת אין כמות — מלא כמות.' : 'ל-' + nq0 + ' שורות אין כמות — מלא כמות.'); return; }
-  var nw = items.filter(function (it) { return !it.wh; }).length;
-  if (nw) { alert(nw === 1 ? 'לפריט אחד לא נבחר מחסן קליטה.' : 'ל-' + nw + ' פריטים לא נבחר מחסן קליטה.'); return; }
-  if (_retWhMix(items.map(function (it) { return it.wh; }))) { alert(RET_WH20_MSG); return; }
-  var dupMsg = _retDupWh(items); if (dupMsg) { alert(dupMsg); return; }
-  if (btn) btn.disabled = true; if (msg) msg.textContent = 'מקים…';
-  _retPost({action: 'retCreate', chain: n.chain, branch: String(n.branch).trim(), retNo: String(n.retNo).trim(), docDate: n.date, items: items, note: n.note || '',
+  if (pending) items = items.map(function (it) { var o = {}; for (var k in it) o[k] = it[k]; o.wh = ''; return o; });
+  else {
+    var nw = items.filter(function (it) { return !it.wh; }).length;
+    if (nw) { alert(nw === 1 ? 'לפריט אחד לא נבחר מחסן קליטה.' : 'ל-' + nw + ' פריטים לא נבחר מחסן קליטה.'); return; }
+    if (_retWhMix(items.map(function (it) { return it.wh; }))) { alert(RET_WH20_MSG); return; }
+    var dupMsg = _retDupWh(items); if (dupMsg) { alert(dupMsg); return; }
+  }
+  if (btn) btn.disabled = true; if (msg) msg.textContent = pending ? 'שומר כתעודה פתוחה…' : 'מקים…';
+  _retPost({action: 'retCreate', pending: !!pending, chain: n.chain, branch: String(n.branch).trim(), retNo: String(n.retNo).trim(), docDate: n.date, items: items, note: n.note || '',
             agent: _retAll && _retAgent ? _retAgent : _retMyName()}).then(function (res) {
     if (!res || !res.ok) throw new Error((res && res.error) || 'שגיאה');
     _retApplyRet(res.ret); _retBr = res.ret.branch; _retDocId = res.ret.id; _retWb = null; _retNew = null;
