@@ -2215,7 +2215,7 @@ function _retDeliver() {
 /* הקמת תעודה מאפס — החזרה שקיימת בסניף ולא נשלחה ע"י מעיין */
 function _retNewStart(branch) {
   var p = function (n) { return (n < 10 ? '0' : '') + n; }, d = new Date();
-  if (_retSel === 'machsanei') _retLoadSku();
+  _retLoadSku(_retSel);
   _retNew = {chain: _retSel, branch: branch || '', retNo: '', date: d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()), items: [], q: '', from: branch ? 'ret-branch' : 'ret-chain'};
   if (_retSel === 'private') {
     _retNew.cust = null; _retNew.files = []; _retNew.note = '';
@@ -2225,12 +2225,10 @@ function _retNewStart(branch) {
   if (_retSel === 'private' && !_retNew.cust) _retCustPick();
 }
 function _retNewBack() { var f = _retNew && _retNew.from; if (f === 'ret-doc') { _retNew = null; _retGo('ret-doc'); return; } _retGo(f === 'ret-branch' ? 'ret-branch' : 'ret-chain'); }
-var _retSkuMap = null;   // מק"ט מחסני חשמל → ברקוד (vendor/machsanei_sku.json, נבנה מ-tools/machsanei_sku_barcode.json)
-function _retLoadSku() {
-  if (_retSkuMap) return;
-  _retSkuMap = {};
-  fetch('vendor/machsanei_sku.json?v=1').then(function (r) { return r.json(); }).then(function (m) { _retSkuMap = m || {}; if (_retNew) _retNewSug(); }).catch(function () {});
-}
+/* מפתח מק"ט/פריט של הרשת → ברקוד, לפי הרשת של התעודה הפתוחה (מחסני חשמל; אופיס דיפו מ-14/12/26 — "מאסטר אופיס דיפו" מיותם).
+   משמש בהקלדה, בסריקה ובקריאת PDF. רשת בלי מפתח = {} */
+function _retLoadSku(chain) { _retKeyFor(chain, function () { if (_retNew && _retNew.chain === chain) _retNewSug(); }); }
+function _retKey() { return (_retNew && _retKeyMaps[_retNew.chain]) || null; }
 function _retProdByBc(bc) {
   var hit = null;
   try { _allProductArrays().some(function (arr) { return arr.some(function (p) { if (p && String(p.barcode || '') === bc) { hit = p; return true; } }); }); } catch (e) {}
@@ -2240,9 +2238,10 @@ function _retProdName(p) { return String(p.name || p.title || String(p.name_html
 function _retProdSearch(q) {
   q = String(q || '').trim().toLowerCase(); if (q.length < 2) return [];
   var out = [], seen = {}, digits = /^\d+$/.test(q);
-  if (digits && _retNew && _retNew.chain === 'machsanei' && _retSkuMap && _retSkuMap[q]) {   // מק"ט מחסני חשמל
-    var sbc = _retSkuMap[q], sp = _retProdByBc(sbc);
-    out.push({bc: sbc, sku: q, desc: sp ? _retProdName(sp) : '', tag: 'מק"ט מחסני חשמל ' + q});
+  var km = _retKey();
+  if (digits && km && km[q]) {   // מק"ט/פריט של הרשת
+    var sbc = km[q], sp = _retProdByBc(sbc), cn = _retChain(_retNew.chain);
+    out.push({bc: sbc, sku: q, desc: sp ? _retProdName(sp) : '', tag: 'מק"ט ' + (cn ? cn.name : '') + ' ' + q});
     seen[sbc] = 1;
   }
   try {
@@ -2287,7 +2286,7 @@ function _retNewPage() {
    תעודה שהסניף שלח ישירות (וואטסאפ / מייל), לא דרך מעיין: בוחרים PDF במסך "תעודה חדשה" והכותרת והפריטים מתמלאים.
    הקריאה בדפדפן (pdf.js, כמו ייבוא הזמנה מ-PDF). נבדק 13/12/26 על 106 תעודות אמיתיות של מחסני חשמל, קרביץ ובאג
    מול returns_scan.py — זהה. ⚠️ בלי ניחושים (מרקו 13/12/26): ברקוד רק מעמודת הברקוד בתעודה או מקובץ מפתח של הרשת
-   (vendor/<רשת>_sku.json: מק"ט/פריט של הרשת → ברקוד — מחסני חשמל; אופיס דיפו כשמרקו יעלה מפתח). לא נמצא = שורה בלי
+   (vendor/<רשת>_sku.json: מק"ט/פריט של הרשת → ברקוד — מחסני חשמל; אופיס דיפו מ-14/12/26, 627 פריטים מ"מאסטר אופיס דיפו 10.12" של יותם). לא נמצא = שורה בלי
    ברקוד עם אזהרה. כמות שלא נמצאה = 0 (השמירה חוסמת). סניף שלא כתוב בתעודה (באג) = ידני. PDF סרוק — הזנה ידנית. */
 function _retPdfTokens(buf, cb) {
   _pdfLib(function (lib) {
@@ -2311,9 +2310,9 @@ function _retKeyFor(chain, cb) {
   var f = {machsanei: 'machsanei_sku', officedepot: 'officedepot_sku'}[chain];
   if (!f) return cb({});
   if (_retKeyMaps[chain]) return cb(_retKeyMaps[chain]);
-  fetch('vendor/' + f + '.json?v=1').then(function (r) { if (!r.ok) throw 0; return r.json(); })
-    .then(function (m) { _retKeyMaps[chain] = m || {}; if (chain === 'machsanei') _retSkuMap = _retKeyMaps[chain]; cb(_retKeyMaps[chain]); })
-    .catch(function () { cb({}); });
+  fetch('vendor/' + f + '.json?v=2').then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(function (m) { _retKeyMaps[chain] = m || {}; cb(_retKeyMaps[chain]); })
+    .catch(function () { _retKeyMaps[chain] = {}; cb({}); });
 }
 function _retFilePick(inp) {
   var f = inp.files && inp.files[0]; inp.value = ''; if (!f || !_retNew) return;
@@ -2545,7 +2544,8 @@ function _retNewScan() { if (typeof openBarcodeScanner === 'function') openBarco
 function _retScanned(code) {
   if (!_retNew) return;
   var p = _retProdByBc(code);
-  if (!p && _retNew.chain === 'machsanei' && _retSkuMap && _retSkuMap[code]) { var bc = _retSkuMap[code]; _retNewAdd({bc: bc, sku: code, desc: (_retProdByBc(bc) ? _retProdName(_retProdByBc(bc)) : '')}); return; }
+  var km = _retKey();
+  if (!p && km && km[code]) { var bc = km[code]; _retNewAdd({bc: bc, sku: code, desc: (_retProdByBc(bc) ? _retProdName(_retProdByBc(bc)) : '')}); return; }
   if (p) { _retNewAdd({bc: code, desc: _retProdName(p)}); return; }
   // מוצר שלא בקטלוג (מרקו 06/12/26): הודעה בתוך הדף, והברקוד נכנס לתא הברקוד בלבד — התיאור נשאר להשלמה
   _retInfo('המוצר לא קיים בקטלוג', 'הברקוד <b dir="ltr">' + _retEsc(code) + '</b> לא נמצא בקטלוג.<br>הוא יתווסף לתא הברקוד בתעודת ההחזרה בלבד — השלם את תיאור הפריט.',
@@ -6494,6 +6494,9 @@ const LAIFEN_IMG = {
 const BELKIN_PRODUCTS = [
   {code:"BPZ003BT1MBK-B6",barcode:"745883864973",name:"מטען קיר היברדי PD 25W הכולל סוללת גיבוי 5,000mAh פנימית + כבל C-C ומתאמים US UK EU AU",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:299.0,dealer_price:177.0,stock:'מעל 100',is_new:false,coming_soon:false,price_drop:false,img:"img/097b88f50d31.webp",promo_dealer_price:142,promo_consumer_price:209,promo_start:'2026-11-08',promo_active_from:'2026-11-05',promo_end:'2026-12-12',promo_name:'מבצע בלאק פריידי 26',clearance_price:139,clearance_price_vat:164,clearance_end:"2026-12-31"},
   {code:"WCA008kq1MWH-B5",barcode:"745883904082",name:"מטען קיר + כבל  30W USB PD Wall Charger with PPS,w/1m C-Lightning לבן",name_html:"מטען קיר + כבל  30W USB PD Wall Charger with PPS,w/1m C-<span style='color:#e74c3c;font-weight:900'>Lightning</span> לבן",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:199.0,dealer_price:118.0,stock:'מעל 100',is_new:false,coming_soon:false,price_drop:false,img:"img/1cafab27d403.webp",promo_dealer_price:94,promo_consumer_price:139,promo_start:'2026-11-08',promo_active_from:'2026-11-05',promo_end:'2026-12-12',promo_name:'מבצע בלאק פריידי 26'},
+  {code:"WCA008kq2MPK-B6",barcode:"745883977437",url:"https://bconnect.co.il/product/belkin-boostcharge-usb-c-30w/",name:"מטען קיר Boost Charge 30W + כבל C-C קלוע 2M ורוד",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:99,dealer_price:50,stock:0,is_new:true,added_order:229,coming_soon:true,cs_restock:true,price_drop:false,img:"img/9dce5dae4015.webp"},
+  {code:"WCA008kq2MBL-B6",barcode:"745883977413",url:"https://bconnect.co.il/product/belkin-boostcharge-usb-c-30w/",name:"מטען קיר Boost Charge 30W + כבל C-C קלוע 2M כחול",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:99,dealer_price:50,stock:0,is_new:true,added_order:230,coming_soon:true,cs_restock:true,price_drop:false,img:"img/3815c7231b29.webp"},
+  {code:"WCA008kq2MGR-B6",barcode:"745883977420",url:"https://bconnect.co.il/product/belkin-boostcharge-usb-c-30w/",name:"מטען קיר Boost Charge 30W + כבל C-C קלוע 2M ירקרק",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:99,dealer_price:50,stock:0,is_new:true,added_order:231,coming_soon:true,cs_restock:true,price_drop:false,img:"img/2fa37d9bd210.webp"},
   {code:"WCA008kq1MWH-B6",barcode:"745883904099",name:"מטען קיר  Boost Charge 30W+ כבל C-C 1M לבן",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:129,dealer_price:71,stock:'מעל 100',is_new:false,coming_soon:false,price_drop:false,img:"img/d973d508d1da.webp",promo_dealer_price:61,promo_consumer_price:90,promo_start:'2026-11-08',promo_active_from:'2026-11-05',promo_end:'2026-12-12',promo_name:'מבצע בלאק פריידי 26'},
   {code:"WCA008kqWH",barcode:"745883891009",name:"מטען 30W USB-C Cube Home Charger with PPS, לבן",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:89,dealer_price:49,stock:'מעל 100',is_new:false,coming_soon:false,price_drop:false,img:"img/e054732c8a3f.webp",promo_dealer_price:42,promo_consumer_price:62,promo_start:'2026-11-08',promo_active_from:'2026-11-05',promo_end:'2026-12-12',promo_name:'מבצע בלאק פריידי 26'},
   {code:"WCB008vfWH",barcode:"745883833702",name:"32W PD (20W USB-C & 12W USB-A) מטען קיר כפול",category:"מטען קיר",sheet:"מטענים",brand_label:"Belkin",consumer_price:119.0,dealer_price:71.0,stock:52,is_new:false,coming_soon:false,price_drop:false,img:'img/07362e5aec63.webp',promo_dealer_price:56,promo_consumer_price:83,promo_start:'2026-11-08',promo_active_from:'2026-11-05',promo_end:'2026-12-12',promo_name:'מבצע בלאק פריידי 26',clearance_price:69,clearance_price_vat:81,clearance_end:"2026-12-31"},
@@ -10157,7 +10160,7 @@ const SALE_BARCODES = ['4010118483660','4010118474743','4010118459047','40101187
 // הרשימה מוחלפת בכל כניסה חדשה (מוצרים מהכניסה הקודמת יוצאים מהטאב). הכפתור מופיע רק
 // בעמוד מותג שיש בו מוצרים מהרשימה, והשם נושא את תאריך הכניסה.
 // 23/11/26: משלוח UGREEN מאפרת (Book6, "הועברו לגיור") — שם זמני "עתיד להיכנס למלאי" (בקשת מרקו, ללקוח סלפי). הרשימה הקודמת (15–21.10) גובתה ב-tools/restock_backup_2026-10-15.json
-const RESTOCK = { date: '', label: 'עתיד להיכנס למלאי', future: true, barcodes: ["6941876267484", "6941876232611", "6941876267514", "6941876267545", "6941876288007", "6942752010958", "6941876280704", "6957303811151", "6957303811281", "6957303811670", "6957303812387", "6957303816484", "6941876215348", "6941876215751", "6941876215966", "6941876215980", "6941876216017", "6941876218134", "6957303821037", "6957303822560", "6957303828579", "6941876223565", "6941876228744", "6941876228775", "6957303831272", "6957303834013", "6957303834457", "6957303837915", "6941876230259", "6941876230426", "6941876236251", "6941876237548", "6941876237555", "6941876237562", "6957303842896", "6941876240180", "6941876241675", "6941876242979", "6941876243112", "6941876243204", "6941876243792", "6941876247851", "6941876247868", "6957303851508", "6957303853373", "6957303853403", "6957303855643", "6957303857067", "6957303857371", "6957303859948", "6941876255177", "6941876293100", "6941876259670", "6957303861163", "6957303861286", "6957303861583", "6957303864089", "6957303865185", "6941876260065", "6941876261857", "6941876263837", "6941876263851", "6941876263875", "6941876267378", "6941876268221", "6941876268252", "6941876268283", "6941876268689", "6941876269051", "6957303873364", "6957303876433", "6941876277667", "6941876275861", "6941876276271", "6941876276288", "6941876276424", "6957303883721", "6957303883905", "6957303884025", "6957303884032", "6957303884049", "6957303884056", "6957303884292", "6957303885398", "6957303887859", "6941876284009", "6957303895502", "6957303896691", "6957303896714", "6957303896721", "6957303896868", "6957303898558", "6941876221820", "6941876291878", "6941876295890", "6941876296736", "6941876281459", "6941876269983", "6941876269907", "6941876263165", "6941876243273", "6941876222070", "6941876226832", "6941876210862", "6941876242924", "6941876246830", "6941876269884", "6941876272853", "6941876269914", "6941876242931", "6941876299416", "6978285030811", "6976930223816", "6975253987801", "6976930225308", "6978285033263", "6976930222611", "6978285033904", "6976930224257", "6975253987733", "745883713066", "745883852376", "745883857692", "745883837694", "745883966905", "745883966912", "745883973408", "4895152901994", "4895152903301"] };
+const RESTOCK = { date: '', label: 'עתיד להיכנס למלאי', future: true, barcodes: ["745883977437", "745883977413", "745883977420", "6941876267484", "6941876232611", "6941876267514", "6941876267545", "6941876288007", "6942752010958", "6941876280704", "6957303811151", "6957303811281", "6957303811670", "6957303812387", "6957303816484", "6941876215348", "6941876215751", "6941876215966", "6941876215980", "6941876216017", "6941876218134", "6957303821037", "6957303822560", "6957303828579", "6941876223565", "6941876228744", "6941876228775", "6957303831272", "6957303834013", "6957303834457", "6957303837915", "6941876230259", "6941876230426", "6941876236251", "6941876237548", "6941876237555", "6941876237562", "6957303842896", "6941876240180", "6941876241675", "6941876242979", "6941876243112", "6941876243204", "6941876243792", "6941876247851", "6941876247868", "6957303851508", "6957303853373", "6957303853403", "6957303855643", "6957303857067", "6957303857371", "6957303859948", "6941876255177", "6941876293100", "6941876259670", "6957303861163", "6957303861286", "6957303861583", "6957303864089", "6957303865185", "6941876260065", "6941876261857", "6941876263837", "6941876263851", "6941876263875", "6941876267378", "6941876268221", "6941876268252", "6941876268283", "6941876268689", "6941876269051", "6957303873364", "6957303876433", "6941876277667", "6941876275861", "6941876276271", "6941876276288", "6941876276424", "6957303883721", "6957303883905", "6957303884025", "6957303884032", "6957303884049", "6957303884056", "6957303884292", "6957303885398", "6957303887859", "6941876284009", "6957303895502", "6957303896691", "6957303896714", "6957303896721", "6957303896868", "6957303898558", "6941876221820", "6941876291878", "6941876295890", "6941876296736", "6941876281459", "6941876269983", "6941876269907", "6941876263165", "6941876243273", "6941876222070", "6941876226832", "6941876210862", "6941876242924", "6941876246830", "6941876269884", "6941876272853", "6941876269914", "6941876242931", "6941876299416", "6978285030811", "6976930223816", "6975253987801", "6976930225308", "6978285033263", "6976930222611", "6978285033904", "6976930224257", "6975253987733", "745883713066", "745883852376", "745883857692", "745883837694", "745883966905", "745883966912", "745883973408", "4895152901994", "4895152903301"] };
 const RESTOCK_SET = {}; RESTOCK.barcodes.forEach(function(b){ RESTOCK_SET[String(b)] = true; });
 function _syncRestockBtn() {
   var btn = document.getElementById('restockBtn');
@@ -14351,6 +14354,7 @@ function restoreDraft() {
    לפני ההחלה מוצג סיכום: מה נמצא, מה לא, ומה מעבר למלאי. */
 function openXlOrderImport() {
   if (!_isAgentOrAdmin() && !adminMode) return;
+  _retKeyFor('officedepot', function () {});   // מפתח פריט אופיס דיפו → ברקוד, נטען מראש לזיהוי בקובץ (14/12/26)
   if (typeof XLSX === 'undefined') { alert('ספריית האקסל לא נטענה — רענן את הדף ונסה שוב.'); return; }
   // חובה לקוח לפני ייבוא — אם עוד לא נבחר, פותחים את חלונית הלקוח וממשיכים ממנה
   if (!((document.getElementById('customerName') || {}).value || '').trim()) {
@@ -14545,8 +14549,11 @@ function _xlFinder() {
     if (p.code) { var c = String(p.code).trim().toLowerCase(); if (c && !byCode[c]) byCode[c] = p; }
     if (/^\d{13}$/.test(p.barcode)) { var k = p.barcode.slice(0, 12); by12[k] = (by12[k] === undefined || by12[k] === p) ? p : null; }
   });
+  // מספר "פריט" של אופיס דיפו (7 ספרות) → ברקוד, לפי המפתח המדויק vendor/officedepot_sku.json (14/12/26)
+  var odKey = (typeof _retKeyMaps !== 'undefined' && _retKeyMaps.officedepot) || {};
   var exact = function (s) {
-    return byBc[s] || byBc[s.replace(/^0+/, '')] || byCode[s.toLowerCase()] || (/^\d{12}$/.test(s) && by12[s]) || null;
+    return byBc[s] || byBc[s.replace(/^0+/, '')] || byCode[s.toLowerCase()] || (/^\d{12}$/.test(s) && by12[s]) ||
+      (/^\d{7}$/.test(s) && odKey[s] && byBc[odKey[s]]) || null;
   };
   var f = function (v) {
     var s = _xlNorm(v); if (!s) return null;
@@ -23863,6 +23870,9 @@ function agentCustSelect(name, num) {
 
 // ══ מפרט מוצר ══
 var PRODUCT_DESC = {
+  "745883977437": ["מטען USB-C 30W מסדרת Belkin BoostCharge עם כבל USB-C קלוע באורך 2 מטרים — המטען והכבל באותו הצבע.", "בצבעים התואמים ל-MacBook Neo, ש-Apple מוכרת בישראל בלי מטען בקופסה. Belkin מציינת טעינה של MacBook Neo מ-0% ל-30% ב-29 דקות.", "טכנולוגיית GaN במבנה קומפקטי, תמיכה ב-USB PD 3.1 וב-PPS.", "כבל קלוע 2 מטר התומך עד 60W, עמיד ליותר מ-100,000 כיפופים ו-20,000 חיבורים.", "הגנות מפני התחממות, מתח יתר, זרם יתר וקצר; המטען והכבל בעלי הסמכת USB-IF.", "שנתיים אחריות ע\"י ביקונקט היבואן הרשמי."],
+  "745883977413": ["מטען USB-C 30W מסדרת Belkin BoostCharge עם כבל USB-C קלוע באורך 2 מטרים — המטען והכבל באותו הצבע.", "בצבעים התואמים ל-MacBook Neo, ש-Apple מוכרת בישראל בלי מטען בקופסה. Belkin מציינת טעינה של MacBook Neo מ-0% ל-30% ב-29 דקות.", "טכנולוגיית GaN במבנה קומפקטי, תמיכה ב-USB PD 3.1 וב-PPS.", "כבל קלוע 2 מטר התומך עד 60W, עמיד ליותר מ-100,000 כיפופים ו-20,000 חיבורים.", "הגנות מפני התחממות, מתח יתר, זרם יתר וקצר; המטען והכבל בעלי הסמכת USB-IF.", "שנתיים אחריות ע\"י ביקונקט היבואן הרשמי."],
+  "745883977420": ["מטען USB-C 30W מסדרת Belkin BoostCharge עם כבל USB-C קלוע באורך 2 מטרים — המטען והכבל באותו הצבע.", "בצבעים התואמים ל-MacBook Neo, ש-Apple מוכרת בישראל בלי מטען בקופסה. Belkin מציינת טעינה של MacBook Neo מ-0% ל-30% ב-29 דקות.", "טכנולוגיית GaN במבנה קומפקטי, תמיכה ב-USB PD 3.1 וב-PPS.", "כבל קלוע 2 מטר התומך עד 60W, עמיד ליותר מ-100,000 כיפופים ו-20,000 חיבורים.", "הגנות מפני התחממות, מתח יתר, זרם יתר וקצר; המטען והכבל בעלי הסמכת USB-IF.", "שנתיים אחריות ע\"י ביקונקט היבואן הרשמי."],
   "5706991029116": ["אוזניות ראש אלחוטיות סטריאו מתקפלות ושטוחות — נכנסות לתיק המחשב, לעבודה מהמשרד, מהבית ובדרכים.","סינון רעשים אקטיבי היברידי (Hybrid ANC) ומצב HearThrough לשמיעת הסביבה בלחיצה.","חיבור למחשב: USB-C דרך מתאם Bluetooth ‏Jabra Link 380c (כלול), ובמקביל Bluetooth לטלפון.","גרסת MS — מאושרת ל-Microsoft Teams.","6 מיקרופונים (2 אנלוגיים + 4 דיגיטליים) לקול צלול בשיחות.","סוללה של עד 32 שעות מוזיקה (ANC כבוי) / עד 20 שעות שיחה; טעינה אלחוטית נתמכת.","נורית Busylight מובנית — הסביבה יודעת מתי אתם בשיחה.","Bluetooth 5.2 — שני מכשירים בו-זמנית, טווח של עד 30 מ׳; משקל 136 גרם בלבד."],
   "5706991022803": ["אוזניות ראש אלחוטיות סטריאו לעבודה מהמשרד ומהבית, עם 3 מיקרופונים מקצועיים לקול צלול בכל שיחה.", "חיבור למחשב: USB-A דרך מתאם Bluetooth ‏Jabra Link 380a (כלול), ובמקביל Bluetooth לטלפון.", "גרסת MS — מאושרת ל-Microsoft Teams, עם התראות Teams בנורית.", "רמקולים 40 מ״מ לשמע עשיר באיכות גבוהה — לשיחות ולמוזיקה.", "בידוד רעשים פסיבי משופר וכריות קצף זיכרון רכות לנוחות של יום עבודה שלם.", "סוללה של עד 37 שעות האזנה / עד 24 שעות שיחה (35 שעות עם Busylight כבוי).", "נורית Busylight מובנית — הסביבה יודעת מתי אתם בשיחה.", "Bluetooth 5.0 — חיבור לשני מכשירים בו-זמנית, טווח של עד 30 מ׳."],
   "6941876243273": ["סוללת גיבוי UGREEN Uno 10000mAh PD 20W – עוצמה בקטן!", "✔ טעינה מהירה דו-כיוונית בהספק 20W – טעינת iPhone 15 מ-0% ל-60% תוך 30 דקות בלבד.", "✔ צג TFT דיגיטלי חכם להצגת מצב הסוללה בצורה ברורה.", "✔ עיצוב דק וקל, קיבולת 10,000mAh – טוען iPhone 15 Pro פעמיים ויותר.", "✔ כבל USB-C מובנה + יציאות USB-A ו-USB-C – טעינה בו-זמנית של עד 3 מכשירים.", "✔ תואם לרוב המכשירים, כולל iPhone, Samsung, Google Pixel ועוד.", "✔ שנה אחריות ע\"י ביקונקט היבואן הרשמי."],
@@ -25277,6 +25287,9 @@ function closeLeafletModal() {
 
 
 var PRODUCT_SPECS = {
+  "745883977437": [["מותג", "Belkin"], ["דגם", "BoostCharge 30W (WCA008kq2MPK-B6)"], ["סוג מוצר", "מטען קיר + כבל"], ["צבע", "ורוד (Blush)"], ["הספק", "30W, יציאת USB-C אחת"], ["טכנולוגיה", "GaN · USB PD 3.1 · PPS"], ["פרופילי מתח", "5V/3A · 9V/3A · 15V/3A · 20V/3.25A"], ["כבל", "USB-C ל-USB-C קלוע, 2 מטר, עד 60W"], ["מתח כניסה", "100–240V, 50/60Hz"], ["הסמכה", "USB-IF למטען ולכבל"], ["תאימות", "MacBook Neo, iPhone, iPad, סמארטפונים וטאבלטים USB-C"], ["אחריות", "שנתיים — ביקונקט היבואן הרשמי"]],
+  "745883977413": [["מותג", "Belkin"], ["דגם", "BoostCharge 30W (WCA008kq2MBL-B6)"], ["סוג מוצר", "מטען קיר + כבל"], ["צבע", "כחול (Indigo)"], ["הספק", "30W, יציאת USB-C אחת"], ["טכנולוגיה", "GaN · USB PD 3.1 · PPS"], ["פרופילי מתח", "5V/3A · 9V/3A · 15V/3A · 20V/3.25A"], ["כבל", "USB-C ל-USB-C קלוע, 2 מטר, עד 60W"], ["מתח כניסה", "100–240V, 50/60Hz"], ["הסמכה", "USB-IF למטען ולכבל"], ["תאימות", "MacBook Neo, iPhone, iPad, סמארטפונים וטאבלטים USB-C"], ["אחריות", "שנתיים — ביקונקט היבואן הרשמי"]],
+  "745883977420": [["מותג", "Belkin"], ["דגם", "BoostCharge 30W (WCA008kq2MGR-B6)"], ["סוג מוצר", "מטען קיר + כבל"], ["צבע", "ירקרק (Citrus)"], ["הספק", "30W, יציאת USB-C אחת"], ["טכנולוגיה", "GaN · USB PD 3.1 · PPS"], ["פרופילי מתח", "5V/3A · 9V/3A · 15V/3A · 20V/3.25A"], ["כבל", "USB-C ל-USB-C קלוע, 2 מטר, עד 60W"], ["מתח כניסה", "100–240V, 50/60Hz"], ["הסמכה", "USB-IF למטען ולכבל"], ["תאימות", "MacBook Neo, iPhone, iPad, סמארטפונים וטאבלטים USB-C"], ["אחריות", "שנתיים — ביקונקט היבואן הרשמי"]],
 '6941876237562':[["סוג", "אוזניות In-Ear חוטיות עם מיקרופון"], ["חיבור", "USB-C"], ["צבע", "שחור"]],
 '6941876237555':[["סוג", "אוזניות In-Ear חוטיות עם מיקרופון"], ["חיבור", "3.5 מ\"מ"], ["צבע", "שחור"]],
 '6941876237548':[["סוג", "אוזניות In-Ear חוטיות עם מיקרופון"], ["חיבור", "USB-C"], ["צבע", "שחור"]],
