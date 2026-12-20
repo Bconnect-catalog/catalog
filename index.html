@@ -1921,7 +1921,7 @@ function _retDocPage() {
     '<div class="ret-dh-sub">' + (r.items || []).length + ' פריטים · ' + qty + ' יח\'' + (r.by ? ' · עודכן ע"י ' + _retEsc(r.by) + ' ' + _retFmtDT(r.at) : '') + '</div></div>';
   if (prv) h += _retPrivSendBar(r);
   else if (fin) h += '<div class="ret-done">✅ ' + _retEsc(r.status) + ' · ' + _retFmtDT(r.doneAt) + ' ע"י ' + _retEsc(r.doneBy) + (r.doneHow ? '<br>' + _retEsc(r.doneHow) : '') +
-    (r.waybill ? ' · שטר מטען: ' + _retEsc(r.waybill) : '') + '<br>נאסף מהסניף ' + _retFmtDT(r.collectedAt) + ' ע"י ' + _retEsc(r.collectedBy) + '</div>';
+    (r.waybill ? ' · שטר מטען: ' + _retEsc(r.waybill) : '') + (r.collectedAt ? '<br>נאסף מהסניף ' + _retFmtDT(r.collectedAt) + ' ע"י ' + _retEsc(r.collectedBy) : (r.doneHow && /20/.test(r.doneHow) ? '<br>נאסף מהסניף ע"י חברת השליחויות' : '')) + '</div>';
   h += '<div class="ret-sheet">' + (prv ? '' : '<div class="ret-bar"><label><input type="checkbox"' + (all ? ' checked' : '') + (dis ? ' disabled' : '') + ' onchange="_retAllHave(this.checked)"> סמן הכל ✓</label>' +
     '<span class="ret-sp"></span>' + _retWhSel('_retSetWh(-1,this.value)', '', 'מחסן קליטה לכל הפריטים', dis).replace('>בחר מחסן<', '>בחר מחסן לכולם<') + '</div>');
   (r.items || []).forEach(function (it, k) {
@@ -1940,14 +1940,15 @@ function _retDocPage() {
       '<span class="ret-stamp">' + (coll ? (saved && r.collectedAt ? '🕓 ' + _retFmtDT(r.collectedAt) + ' ע"י ' + _retEsc(r.collectedBy) : '🕓 ייחתם בשמירה: ' + _retFmtDT(_retNowStr()) + ' · ' + _retEsc(_retWhoAmI())) : '') + '</span>' +
       '<span class="ret-sp" style="flex:1"></span><span class="ret-save" style="margin:0"><button type="button" id="retSaveBtn" class="' + (sv ? 'ok' : '') + '" onclick="_retSave()">' + (sv ? '✓ נשמר' : '💾 שמור') + '</button></span></div>' +
       '<div class="ret-save" style="margin-top:6px"><span id="retMsg"></span></div>';
-    if (saved) {
-      var has20 = (r.items || []).some(function (it) { return it.have && it.wh === '20'; });
+    /* מחסן 20 (מרקו 20/12/26): השליח אוסף ישר מהסניף — צירוף שטר מטען לא מחכה ל"נאסף מהסניף" */
+    var has20 = ed.some(function (m) { return m.have && m.wh === '20'; });
+    if (saved && !has20) {
       h += '<div class="ret-next"><h3>🏢 מסירה במחסן קומה 6</h3>התעודה נסגרת סופית רק אחרי מסירה פיזית. סמן אותה ב<a href="#" onclick="_retGo(\'ret-deliver\');return false" style="color:#7fe7ff">מסך המסירה</a> — אפשר כמה תעודות יחד.</div>';
-      if (has20) h += '<div class="ret-next"><h3>🚚 מחסן 20 — איסוף ע"י חברת שליחויות</h3>צרף את שטר המטען ולחץ "שמור ושלח": יישלח מייל למעיין על סגירת ההחזרה וההמתנה לאיסוף, עם בקשה לעקוב ולוודא שהתקבל במחסן 20.' +
+    }
+    if (has20) h += '<div class="ret-next"><h3>🚚 מחסן 20 — איסוף ע"י חברת שליחויות</h3>צרף את שטר המטען ולחץ "שמור ושלח" — גם אם השליח אוסף ישר מהסניף. יישלח מייל למעיין על סגירת ההחזרה וההמתנה לאיסוף, עם בקשה לעקוב ולוודא שהתקבל במחסן 20.' +
         '<div class="ret-file"><label class="ret-fbtn">📎 ' + (_retWb ? 'החלף קובץ' : 'צרף שטר מטען') + '<input type="file" accept="application/pdf,image/*" onchange="_retPickWb(this)"></label>' +
         '<span>' + (_retWb ? '✓ ' + _retEsc(_retWb.name) : 'לא צורף קובץ') + '</span></div>' +
         '<div class="ret-save"><button type="button" id="retCourierBtn" onclick="_retCourier()"' + (_retWb ? '' : ' disabled') + '>💾 שמור ושלח</button><span id="retCMsg"></span></div></div>';
-    }
   }
   if (_retNoteEd[r.id] === undefined) _retNoteEd[r.id] = r.note || '';
   var nd = !!_retNoteDirty[r.id];
@@ -2125,12 +2126,19 @@ function _retPickWb(inp) {
 function _retCourier() {
   var r = _retCur(), c = _retChain(_retSel), btn = document.getElementById('retCourierBtn'), msg = document.getElementById('retCMsg');
   if (!r || !c || !_retWb) return;
+  var ed = _retEdit[r.id] || [];
+  if (ed.some(function (m) { return m.have && !m.wh; })) { alert('יש פריט מסומן ✓ בלי מחסן קליטה. בחר מחסן לפני השליחה.'); return; }
+  if (!ed.some(function (m) { return m.have && m.wh === '20'; })) { alert('לא סומן אף פריט למחסן 20.'); return; }
+  if (_retWhMix(ed.map(function (m) { return m.have ? m.wh : ''; }))) { alert(RET_WH20_MSG); return; }
   if (typeof XLSX === 'undefined') { alert('טוען את ספריית Excel… נסה שוב בעוד שנייה.'); return; }
   var now = _retNowStr(), b64;
-  try { b64 = _retXlsFor(r, ['נסגר לאיסוף שליחויות למחסן 20 ע"י ' + _retWhoAmI() + ' · ' + _retFmtDT(now), 'שטר מטען: ' + _retWb.name]); } catch (e) { alert('לא הצלחתי לבנות את קובץ האקסל'); return; }
+  var rx = Object.assign({}, r, {items: (r.items || []).map(function (it, k) { var m = ed[k] || {}; return Object.assign({}, it, {have: !!m.have, wh: m.have ? m.wh : ''}); })});
+  try { b64 = _retXlsFor(rx, ['נסגר לאיסוף שליחויות למחסן 20 ע"י ' + _retWhoAmI() + ' · ' + _retFmtDT(now), 'שטר מטען: ' + _retWb.name]); } catch (e) { alert('לא הצלחתי לבנות את קובץ האקסל'); return; }
   if (btn) btn.disabled = true; if (msg) msg.textContent = 'שולח…';
-  _retPost({action: 'retCourier', id: r.id, waybill: _retWb, b64: b64}).then(function (res) {
+  _retPost({action: 'retCourier', id: r.id, waybill: _retWb, b64: b64, marks: ed.map(function (m) { return {have: m.have, wh: m.wh}; }), collected: !!_retColl[r.id]}).then(function (res) {
     if (!res || !res.ok) throw new Error((res && res.error) || 'שגיאה');
+    if (res.ret) { var ix = (_retData || []).findIndex(function (x) { return x.id === res.ret.id; }); if (ix >= 0) { _retData[ix] = res.ret; r = res.ret; } }
+    _retDirty[r.id] = false; _retSaved[r.id] = true;
     { r.status = RET_ST.COURIER; r.doneAt = res.at; r.doneBy = res.by; r.doneHow = 'שליחויות למחסן 20'; r.waybill = _retWb.name; }
     _retWb = null; _retRefresh();
     var m2 = document.getElementById('retCMsg') || document.getElementById('retMsg');
