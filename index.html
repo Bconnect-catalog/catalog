@@ -5392,6 +5392,10 @@ const UGREEN_PRODUCTS = [
   {code:"DXP6800Ultra",barcode:"6941876298006",url:"https://bconnect.co.il/product/ugreen-nasync-dxp6800-ultra/",sheet:"NAS",brand_label:"ugreen",name:"שרת אחסון UGREEN NASync DXP6800 Ultra שישה מפרצים ללא כוננים",category:"NAS",consumer_price:11290,dealer_price:5741,stock:0,is_new:true,coming_soon:true,cs_restock:true,added_order:234,price_drop:false,youtube:"https://www.youtube.com/watch?v=OJOQJSuLe3E"},
   {code:"DXP8800Ultra",barcode:"6941876297986",url:"https://bconnect.co.il/product/ugreen-nasync-dxp8800-ultra/",sheet:"NAS",brand_label:"ugreen",name:"שרת אחסון UGREEN NASync DXP8800 Ultra שמונה מפרצים ללא כוננים",category:"NAS",consumer_price:15249,dealer_price:7754,stock:0,is_new:true,coming_soon:true,cs_restock:true,added_order:235,price_drop:false,youtube:"https://www.youtube.com/watch?v=v3_JrZTdrhE"},
 ];
+/* 22/12/26 — מוסתרים זמנית מהתצוגה לבקשת מרקו, עד להודעה חדשה.
+   להחזרה: למחוק את הברקוד מהרשימה. */
+var UGREEN_TEMP_HIDDEN = ['6941876288007' /* DXP2800S */, '6942752010958' /* DXP4800GT */, '6941876280704' /* DXP4800Pro */];
+for (var _uh = UGREEN_PRODUCTS.length - 1; _uh >= 0; _uh--) { if (UGREEN_TEMP_HIDDEN.indexOf(String(UGREEN_PRODUCTS[_uh].barcode)) >= 0) UGREEN_PRODUCTS.splice(_uh, 1); }
 
 /* קישורי וידאו שאינם יוטיוב — תווית התמונה מגיעה מהספק ומוצגת
    בשורת הברקוד בגובה לוגו המותג. מפתח = ברקוד. */
