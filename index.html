@@ -3321,7 +3321,7 @@ function _resetSessionState() {
     window._myCloudDraft = null;
     window._reorderMap = null;
     window._reorderHistory = {};
-    window._priceOverride = {};
+    window._priceOverride = {}; window._quoteBonus = {};
     window._loadedHistory = null;
     window._duplicatedBarcodes = {};
     window._agentCustomerPopupShown = false;
@@ -3332,7 +3332,9 @@ function _resetSessionState() {
   } catch(e) {}
   try {
     localStorage.removeItem('bc_order_draft');
-    localStorage.removeItem('bc_quote_mode'); window._quoteMode = false;
+    localStorage.removeItem('bc_quote_mode'); window._quoteMode = false; window._activeQuote = null;
+    // הצעות מהענן שייכות למי שהיה מחובר; מה שעוד לא עלה נשאר, ומוצג רק למי שיצר אותו
+    localStorage.setItem('bc_quotes', JSON.stringify(_getQuotesRaw().filter(function(q){ return q && !q.cloud; })));
     localStorage.removeItem('bc_orders_history');
     // ⚠️ גם ההתחברות השמורה והמותג האחרון — אחרת משתמש חדש יורש את
     // הכניסה האוטומטית של הקודם ויתחבר בתור מי שלא צריך.
@@ -11622,6 +11624,7 @@ function _resetCartAfterSend() {
   shippingProduct = null;
   window._endCustomer = null;
   window._quoteMode = false; try { localStorage.removeItem('bc_quote_mode'); } catch(e){}
+  window._activeQuote = null; window._priceOverride = {}; window._quoteBonus = {};   // מחירי הצעה לא נדבקים להזמנה הבאה
   window._homeDeliveryConfirmed = false;
   ['customerName','customerNumber','endCustomerName','endCustomerAddress','endCustomerPhone'].forEach(function(id){
     var el = document.getElementById(id);
@@ -11647,18 +11650,37 @@ function saveQuote(orderNum) {
     var _agent=(document.getElementById('agentSelect')||{}).value||'';
     var _total=_items.reduce(function(s,p){return s+(p.lineTotal||0);},0);
     var _authU={}; try{_authU=JSON.parse(sessionStorage.getItem('bc_auth')||'{}');}catch(e2){}
+    // עריכה של הצעה קיימת לאותו לקוח — מעדכנים אותה במקום ליצור עוד אחת
+    var _aq=(window._activeQuote && _isQuoteMode()) ? window._activeQuote : null;
+    if(_aq && _aq.name!==_customer.trim() && !(_aq.num && _aq.num===_custNum.trim())) _aq=null;
+    var _old=_aq ? _findQuote(_aq.id) : null;
     var _entry={
-      id:'q_'+Date.now(),
-      date:new Date().toLocaleString('he-IL'),
-      user:_authU.user||'',
+      id:_old ? _old.id : 'q_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), rev:Date.now(),
+      date:_old ? _old.date : new Date().toLocaleString('he-IL'),
+      updatedAt:new Date().toLocaleString('he-IL'),
+      user:_old ? _old.user : (_authU.user||''), lu:_authU.user||'', ownerName:_old ? _old.ownerName : undefined,
       customerName:_customer.trim(), customerNumber:_custNum.trim(), agent:_agent,
       orderNum:(orderNum||'').trim(), total:_total,
-      items:_items.map(function(p){return {barcode:p.barcode,name:p.name,qty:p.qty,price:p.dealer_price};})
+      fields:{deliverySelect:(function(){ var v=(document.getElementById('deliverySelect')||{}).value||''; return v==='home'?'':v; })()},
+      items:_items.map(function(p){return {barcode:p.barcode,name:p.name,qty:p.qty,price:p.dealer_price,by:p.by||null,pxby:p.pxby||null,
+        bonus:p.bonus||0,free:!!p.__free,pb:(typeof _pbLineInfo==='function'?_pbLineInfo(p):null),note:(itemNotes[p._nk||p.barcode]||'')};})
     };
-    var _q=JSON.parse(localStorage.getItem('bc_quotes')||'[]');
-    _q.unshift(_entry); if(_q.length>200)_q.splice(200);
+    // מחיר, בונוס ומבצע של הקטלוג ביום ההצעה — כדי לדעת בהמשך מה השתנה מאז
+    try{
+      var _td=_quoteToday(_entry);
+      _entry.items.forEach(function(it){
+        if(it.free||it.pb||_td.px[it.barcode]==null) return;
+        it.lp=_td.px[it.barcode]; it.lb=_td.bon[it.barcode]||0;
+        it.pk=_quotePriceKind(ALL_PRODUCTS.find(function(x){return x.barcode===it.barcode;}), it.price);
+      });
+      _entry.fields.gifts=_td.gifts;
+    }catch(e5){}
+    // נשמרת קודם במכשיר (ממתינה), ומסומנת cloud רק כשהשרת אישר — כשל ברשת לא מאבד הצעה
+    var _q=_getQuotesRaw().filter(function(x){ return x.id!==_entry.id; });
+    _q.unshift(_entry);
     localStorage.setItem('bc_quotes',JSON.stringify(_q));
-    try{ fetch(SHEETS_URL,{method:'POST',mode:'no-cors',body:JSON.stringify(_credBody({action:'saveQuote',quote:_entry}))}).catch(function(){}); }catch(e3){}
+    _pushQuote(_entry);
+    window._activeQuote=null;
     // הצעת מחיר אינה הזמנה — מוחקים את הטיוטה שנשמרה אוטומטית בזמן הבנייה,
     // אחרת היא מופיעה ללקוח כ"טיוטת הזמנה" (הטיוטה משותפת לפי מספר לקוח)
     if (window._draftAutoSaveTimer) { clearTimeout(window._draftAutoSaveTimer); window._draftAutoSaveTimer = null; }
@@ -12493,6 +12515,8 @@ function updateCounts() {
 
 function getBonusQty(p) {
   if (!p || p.barcode === '__shipping__') return 0;
+  // בונוס שהובטח בהצעת מחיר והסוכן בחר להישאר בה
+  if (window._quoteBonus && window._quoteBonus[p.barcode] !== undefined && orders[p.barcode] > 0) return window._quoteBonus[p.barcode];
   // חיסול ומבצע — אף פעם אין בונוס
   if (p.clearance_price !== undefined) return 0;
   if (typeof isPromoActive === 'function' && isPromoActive(p)) return 0;
@@ -12525,6 +12549,7 @@ function updateBonusPanel(input, bc) {
 function updateManualBonus(input, bc) {
   var val = Math.max(0, parseInt(input.value)||0);
   input.value = val;
+  if (window._quoteBonus) delete window._quoteBonus[bc];
   if (val > 0) bonusOrders[bc] = val; else delete bonusOrders[bc];
   var el = document.getElementById('bonus-val-'+bc);
   if (el) el.textContent = val > 0 ? '+'+val+' חינם 🎉' : '—';
@@ -12757,7 +12782,7 @@ function updateBar() {
   document.getElementById('orderBar').classList.toggle('visible', keys.length > 0);
   // עדכן תוויות משלוח בזמן אמת (מעל הסף — ללא עלות, גם לבית לקוח)
   updateDeliveryLabels(shipTotal);
-  if (keys.length === 0) resetOrderBar();
+  if (keys.length === 0) { resetOrderBar(); window._activeQuote = null; }
   if (typeof updateDraftBtn === 'function') updateDraftBtn();
   if (typeof updateDraftBtn === 'function') updateDraftBtn();
   // ── פופאפ שם לקוח לסוכן — עולה פעם אחת כשנוסף פריט ראשון ──
@@ -13776,6 +13801,7 @@ function _saveHistory(extraOrderNum) {
     _hist.unshift(_entry);
     if (_hist.length > 100) _hist.splice(100);
     localStorage.setItem('bc_orders_history', JSON.stringify(_hist));
+    try { _quoteBecameOrder(_customer, _custNum); } catch(_eq) {}   // הצעת מחיר שהפכה להזמנה — יוצאת מהרשימה
     _autoMailOrderXls(_entry, _orderNum);   // לקוחות עם ניתוב מייל (סאונד צ'ק → וילי + אושרית)
     checkReorderBtn();
     localStorage.removeItem('bc_order_draft');
@@ -13880,6 +13906,7 @@ function deductStock() {
   shippingProduct = null;
   window._endCustomer = null;
   window._quoteMode = false; try { localStorage.removeItem('bc_quote_mode'); } catch(e){}
+  window._activeQuote = null; window._priceOverride = {}; window._quoteBonus = {};   // מחירי הצעה לא נדבקים להזמנה הבאה
   window._homeDeliveryConfirmed = false;
   // Clear all form fields
   ['customerName','customerNumber','endCustomerName','endCustomerAddress','endCustomerPhone'].forEach(id => {
@@ -14380,6 +14407,7 @@ function _fetchSpecificDraft(customerName) {
 // טוען טיוטה ספציפית לתוך העגלה הנוכחית
 function _loadDraftIntoCart(draft) {
   if (!draft || !draft.items) return;
+  window._activeQuote = null;   // עגלה אחרת — כבר לא ההצעה שנפתחה
   // שומר את הייחוס של השורות שכבר קיימות, כדי שלא ייזקפו למי שטוען עכשיו
   try { _seedItemMeta(draft.items, draft); } catch(e) {}
   orders = {}; orderPrices = {};
@@ -15228,6 +15256,7 @@ function deleteHistoryItem(index) {
 
 function duplicateHistoryItem(key) {
   try {
+    window._activeQuote = null;
     window._itemMeta = {};   // הזמנה חדשה — הייחוס נזקף למי שמשכפל אותה
     var decoded = decodeURIComponent(key);
     var hist = window._loadedHistory || JSON.parse(localStorage.getItem('bc_orders_history') || '[]');
@@ -15978,28 +16007,6 @@ function _refreshCustomerContext() {
 }
 // נקרא בסיום סנכרון ההיסטוריה — עכשיו גם לסוכן שכבר יש לקוח על ההזמנה (טיוטה שנטענה לפני שההיסטוריה הגיעה)
 function _autoReorderForCustomer() { _refreshCustomerContext(); }
-
-// טוען הצעות מחיר מהשיטס ומאחד עם localStorage
-function _syncQuotesFromCloud() {
-  try {
-    var _auth={}; try{_auth=JSON.parse(sessionStorage.getItem('bc_auth')||'{}');}catch(e){}
-    if (!_auth.user) return;
-    fetch(SHEETS_URL + '?action=getQuotes&user=' + encodeURIComponent(_auth.user) + '&role=' + encodeURIComponent(_auth.role||'customer'))
-      .then(function(r){ return r.json(); })
-      .then(function(d) {
-        if (!d.ok || !d.quotes || !d.quotes.length) return;
-        var local = _getQuotes();
-        var cloudIds = {};
-        d.quotes.forEach(function(q){ cloudIds[q.id] = true; });
-        var localOnly = local.filter(function(q){ return !cloudIds[q.id]; });
-        var merged = d.quotes.concat(localOnly);
-        merged.sort(function(a,b){ return _parseILDate(b.date) - _parseILDate(a.date); });
-        if (merged.length > 200) merged.splice(200);
-        _saveQuotes(merged);
-      })
-      .catch(function(){});
-  } catch(e){}
-}
 
 // טוען היסטוריה מהענן ושומר ב-window._loadedHistory + localStorage
 // נקרא בעת login וטעינת session
@@ -16870,70 +16877,310 @@ function _resumeSpecificDraft(customerNameEnc) {
 }
 
 // ═══ הצעות מחיר — ניהול בהיסטוריה ═══
-function _getQuotes(){ try{ return JSON.parse(localStorage.getItem('bc_quotes')||'[]'); }catch(e){ return []; } }
+// 23/12/26: ההצעות נשמרות בגיליון Quotes ונגישות מכל מכשיר (סוכן/מנהל בלבד — הלקוח לא רואה).
+// localStorage הוא עותק מקומי: cloud:true = קיימת בשרת; בלי הסימון = ממתינה להעלאה ותעלה בסנכרון הבא.
+function _quoteMe(){ try{ return String(JSON.parse(sessionStorage.getItem('bc_auth')||'{}').user||'').trim().toLowerCase(); }catch(e){ return ''; } }
+function _getQuotesRaw(){ try{ return JSON.parse(localStorage.getItem('bc_quotes')||'[]') || []; }catch(e){ return []; } }
+// הצעה שנשארה במכשיר ממשתמש אחר לא מוצגת ולא עולה בשם מי שמחובר עכשיו
+function _getQuotes(){
+  var me=_quoteMe();
+  return _getQuotesRaw().filter(function(q){ return q && /^q_\w+$/.test(String(q.id)) && (q.cloud || String(q.lu||q.user||'').trim().toLowerCase()===me); });
+}
 function _saveQuotes(q){ try{ localStorage.setItem('bc_quotes', JSON.stringify(q)); }catch(e){} }
 function _findQuote(id){ var l=_getQuotes(); for(var i=0;i<l.length;i++){ if(l[i].id===id) return l[i]; } return null; }
+function _dropLocalQuote(id){ _saveQuotes(_getQuotesRaw().filter(function(q){ return q.id!==id; })); }
+function _quotePost(o){
+  return fetch(SHEETS_URL,{method:'POST',body:JSON.stringify(_credBody(o))}).then(function(r){ return r.json(); });
+}
+function _pushQuote(q){
+  return _quotePost({action:'saveQuote',quote:q}).then(function(d){
+    if(!d || !d.ok) return false;
+    if(d.closed){ _dropLocalQuote(q.id); return true; }   // כבר הפכה להזמנה ממכשיר אחר
+    var l=_getQuotesRaw(); l.forEach(function(x){ if(x.id===q.id && x.rev===q.rev) x.cloud=true; }); _saveQuotes(l);
+    return true;
+  }).catch(function(){ return false; });
+}
+// מסנכרן מול השרת: מעלה מה שממתין ומביא את הרשימה המלאה. מחזיר true אם השרת ענה.
+function _syncQuotesFromCloud(){
+  if(!_isAgentOrAdmin()) return Promise.resolve(false);
+  var me=_quoteMe();
+  function pull(){
+    return fetch(SHEETS_URL+'?action=getQuotes'+_credQS()).then(function(r){ return r.json(); }).then(function(d){
+      if(_quoteMe()!==me || !d || !d.ok || !Array.isArray(d.quotes)) return null;
+      return d.quotes;
+    });
+  }
+  function merge(cloud){
+    // מה שממתין להעלאה נשאר; מה שכבר היה בענן ואיננו — נמחק או הוזמן ממכשיר אחר
+    var pend=_getQuotesRaw().filter(function(q){ return q && !q.cloud; }), ids={};
+    pend.forEach(function(q){ ids[q.id]=true; });
+    cloud=cloud.filter(function(q){ return !ids[q.id]; }); cloud.forEach(function(q){ q.cloud=true; });
+    var all=pend.concat(cloud);
+    all.sort(function(a,b){ return _parseILDate(b.updatedAt||b.date)-_parseILDate(a.updatedAt||a.date); });
+    _saveQuotes(all);
+  }
+  return pull().then(function(cloud){
+    if(!cloud) return false;
+    merge(cloud);
+    var pend=_getQuotes().filter(function(q){ return !q.cloud; });
+    if(!pend.length) return true;
+    return pend.reduce(function(p,q){ return p.then(function(){ return _pushQuote(q); }); }, Promise.resolve())
+      .then(pull).then(function(c2){ if(c2) merge(c2); return true; });
+  }).catch(function(){ return false; });
+}
 function _closeHistPanel(){
   var p=document.getElementById('orderHistoryPanel'); if(p) p.style.display='none';
   document.body.style.overflow=''; document.body.style.position=''; document.body.style.top=''; document.body.style.width='';
   window.scrollTo(0, window._scrollY || 0);
 }
 function _loadQuotesTab(){
+  _renderQuotes('🔄 מסנכרן…');
+  _syncQuotesFromCloud().then(function(ok){ _renderQuotes(ok ? '' : '⚠️ אין חיבור לשרת — מוצג מה ששמור במכשיר הזה'); });
+}
+function _renderQuotes(note){
   var el = document.getElementById('quotesHistoryContent'); if(!el) return;
-  var list = _getQuotes();
-  if(!list.length){ el.innerHTML = '<div style="color:#888;padding:16px;text-align:center">אין הצעות מחיר שמורות</div>'; return; }
-  var html = '<div style="color:#888;font-size:.74rem;text-align:center;margin-bottom:10px">'+list.length+' הצעות מחיר</div>';
+  var list = _getQuotes(), me = _quoteMe();
+  var head = note ? '<div style="color:#ffd99a;font-size:.74rem;text-align:center;margin-bottom:8px">'+note+'</div>' : '';
+  if(!list.length){ el.innerHTML = head+'<div style="color:#888;padding:16px;text-align:center">אין הצעות מחיר שמורות</div>'; return; }
+  var html = head+'<div style="color:#888;font-size:.74rem;text-align:center;margin-bottom:10px">'+list.length+' הצעות מחיר</div>';
   list.forEach(function(q){
     var nm = q.customerName || '(ללא שם)';
     var items = q.items || [];
-    var units = items.reduce(function(s,it){return s+(it.qty||0);},0);
+    var units = items.reduce(function(s,it){return s+(Number(it.qty)||0);},0);
+    var mine = String(q.user||'').trim().toLowerCase()===me;
+    var canDel = q.cloud ? q.canDelete!==false : true;
     html +=
       '<div style="background:#0d0d1a;border-radius:10px;padding:12px;margin-bottom:8px;border:1px solid #333">'+
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'+
       '<span style="color:#b89cff;font-size:.86rem;font-weight:700">📋 '+escapeHtml(nm)+'</span>'+
       '<div style="display:flex;gap:8px">'+
       '<button onclick="_viewQuote(\''+q.id+'\')" style="background:none;border:none;color:#64b5f6;cursor:pointer;font-size:.95rem" title="צפה">👁</button>'+
-      '<button onclick="_deleteQuote(\''+q.id+'\')" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-size:.95rem" title="מחק">🗑</button>'+
+      (canDel ? '<button onclick="_deleteQuote(\''+q.id+'\')" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-size:.95rem" title="מחק">🗑</button>' : '')+
       '</div></div>'+
       (q.customerNumber ? '<div style="color:#ccc;font-size:.74rem;margin-bottom:3px">📞 '+escapeHtml(q.customerNumber)+'</div>' : '')+
-      (q.date ? '<div style="color:#666;font-size:.7rem;margin-bottom:5px">⏱ '+escapeHtml(q.date)+'</div>' : '')+
-      '<div style="color:#888;font-size:.74rem;margin-bottom:9px">'+items.length+' פריטים | '+units+' יחידות | סה"כ ₪'+(q.total||0).toLocaleString('he-IL')+'</div>'+
+      (q.date ? '<div style="color:#888;font-size:.7rem;margin-bottom:5px">⏱ '+escapeHtml(q.date)+'</div>' : '')+
+      (mine ? '' : '<div style="color:#ffb84d;font-size:.72rem;margin-bottom:5px">הוכנה ע"י '+escapeHtml(q.ownerName||q.user||'')+'</div>')+
+      (q.cloud ? '' : '<div style="color:#ffd99a;font-size:.72rem;margin-bottom:5px">📱 רק במכשיר הזה — תעלה לענן בסנכרון הבא</div>')+
+      '<div style="color:#888;font-size:.74rem;margin-bottom:9px">'+items.length+' פריטים | '+units+' יחידות | סה"כ ₪'+(Number(q.total)||0).toLocaleString('he-IL')+'</div>'+
       '<button onclick="_editQuote(\''+q.id+'\')" style="width:100%;padding:8px;border-radius:8px;background:linear-gradient(135deg,#a87fff,#7c4fff);border:none;color:#fff;font-size:.84rem;font-weight:700;cursor:pointer;margin-bottom:6px">↩ ערוך הצעת מחיר</button>'+
-      '<button onclick="_sendQuoteAsOrder(\''+q.id+'\')" style="width:100%;padding:8px;border-radius:8px;background:linear-gradient(135deg,#27ae60,#1e8449);border:none;color:#fff;font-size:.84rem;font-weight:700;cursor:pointer">📦 שלח כהזמנה</button>'+
+      '<button onclick="_sendQuoteAsOrder(\''+q.id+'\')" style="width:100%;padding:8px;border-radius:8px;background:linear-gradient(135deg,#27ae60,#1e8449);border:none;color:#fff;font-size:.84rem;font-weight:700;cursor:pointer">📦 הפוך להזמנה</button>'+
       '</div>';
   });
   el.innerHTML = html;
 }
 function _deleteQuote(id){
+  var q=_findQuote(id); if(!q) return;
   if(!confirm('למחוק את הצעת המחיר?')) return;
-  _saveQuotes(_getQuotes().filter(function(q){return q.id!==id;}));
-  try{ fetch(SHEETS_URL,{method:'POST',mode:'no-cors',body:JSON.stringify(_credBody({action:'deleteQuote',id:id}))}).catch(function(){}); }catch(e){}
-  _loadQuotesTab();
+  if(window._activeQuote && window._activeQuote.id===id) window._activeQuote=null;
+  // גם הצעה שמסומנת "רק במכשיר" — ייתכן שעלתה והתשובה אבדה
+  _quotePost({action:'deleteQuote',id:id}).then(function(d){
+    if(d && d.ok){ _dropLocalQuote(id); _renderQuotes(''); }
+    else alert('המחיקה נכשלה'+(d&&d.error?': '+d.error:''));
+  }).catch(function(){
+    if(q.cloud) alert('אין חיבור לשרת — ההצעה לא נמחקה');
+    else { _dropLocalQuote(id); _renderQuotes(''); }
+  });
 }
 function _viewQuote(id){
   var q=_findQuote(id);
-  if(q && q.items && q.items.length) _showDraftPreviewModal(q, q.customerName||'הצעת מחיר', {storedPrices:true});
+  if(q && q.items && q.items.length) _showDraftPreviewModal(q, q.customerName||'הצעת מחיר', {storedPrices:true, title:'הצעת מחיר'});
   else alert('הצעה ריקה או לא נמצאה');
 }
+function _quoteCartBusy(){ return Object.keys(orders).some(function(k){ return k!=='__shipping__' && orders[k]>0; }); }
+// ── פער מחירים בין ההצעה לקטלוג (23/12/26) ──
+// מצב היום של פריטי ההצעה, בהקשר של הלקוח שלה: מחיר, בונוס אוטומטי, מתנות, ומה קובע את המחיר (מבצע / חיסול)
+function _quoteToday(q){
+  var bon={}, gifts={}, px=_draftPreviewPrices(q, {bonus:bon, gifts:gifts});
+  return {px:px, bon:bon, gifts:gifts};
+}
+// מבצע או חיסול שקובעים את המחיר price; null = מחיר רגיל
+function _quotePriceKind(p, price){
+  if(!p || price==null) return null;
+  var eq=function(v){ return v!=null && v!=='' && Math.abs(roundHalf(parseFloat(v))-Number(price))<0.005; };
+  if(p.clearance_price!==undefined && eq(p.clearance_price)) return {k:'c'};
+  if(_promoPriced(p) && eq(p.promo_dealer_price)) return {k:'p', e:p.promo_end||''};
+  return null;
+}
+function _quoteDate(s){ var m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3]+'/'+m[2]+'/'+m[1] : ''; }
+// הפריטים שהקטלוג השתנה בהם מאז ההצעה. מחיר שהסוכן קבע ידנית והקטלוג לא זז — אינו פער.
+function _quoteDiffs(q, today){
+  var out=[];
+  (q.items||[]).forEach(function(it){
+    var bc=it.barcode, p=ALL_PRODUCTS.find(function(x){ return x.barcode===bc; });
+    if(!p || it.free || it.pb || p.__free || p.__pct_bonus || today.px[bc]==null) return;
+    var now=today.px[bc], nb=Number(today.bon[bc])||0, op=Number(it.price)||0, ob=Number(it.bonus)||0;
+    var near=function(a,b){ return Math.abs(Number(a)-Number(b))<0.005; };
+    // lp/lb = מחיר ובונוס הקטלוג ביום ההצעה; בהצעות ישנות אין, ומשווים להצעה עצמה
+    var pDiff=!near(now,op) && (it.lp==null || !near(now,it.lp));
+    var bDiff=nb!==ob && (it.lb==null ? pDiff : nb!==Number(it.lb));
+    if(!pDiff && !bDiff) return;
+    var kNow=_quotePriceKind(p, now), was=it.pk||null, why, tone;
+    // הצעה ישנה בלי סימון: מזהים מבצע שנגמר לפי המחיר והתאריך שעדיין רשומים במוצר
+    if(!was && it.lp==null && p.promo_end && p.promo_dealer_price && near(roundHalf(parseFloat(p.promo_dealer_price)),op) && !isPromoActive(p)) was={k:'p', e:p.promo_end};
+    if(kNow && kNow.k==='c' && !(was && was.k==='c')){ why='הפריט נכנס לחיסול'; tone='down'; }
+    else if(kNow && kNow.k==='p' && !(was && was.k==='p')){ why='יש עכשיו מבצע'+(kNow.e?' עד '+_quoteDate(kNow.e):''); tone='down'; }
+    else if(was && was.k==='p' && !(kNow && kNow.k==='p')){ var end=[p.promo_end,was.e].filter(function(x){ return x && new Date(x+'T23:59:59')<new Date(); })[0];
+      why='המבצע הסתיים'+(end ? ' ב-'+_quoteDate(end) : ''); tone='up'; }
+    else if(was && was.k==='c' && !kNow){ why='החיסול הסתיים'; tone='up'; }
+    else if(kNow && was && pDiff){ why=(kNow.k==='c'?'מחיר החיסול':'מחיר המבצע')+' השתנה'; tone=now<op?'down':'up'; }
+    else if(pDiff){ why='המחיר בקטלוג '+(now<op?'ירד':'עלה'); tone=now<op?'down':'up'; }
+    else { why='הבונוס השתנה'; tone=nb>ob?'down':'up'; }
+    out.push({bc:bc, name:it.name||p.name||bc, qty:Number(it.qty)||0, op:op, ob:ob, np:now, nb:nb, why:why, tone:tone, manual:it.lp!=null && !near(it.lp,op)});
+  });
+  return out;
+}
+// מתנות: לא נשמרות כשורה בהצעה אלא נגזרות מהמבצעים של היום, ולכן רק מודיעים על שינוי
+function _quoteGiftNotes(q, today){
+  var g=q.fields && q.fields.gifts, out=[];
+  if(!g) return out;
+  var nm=function(bc){ var p=ALL_PRODUCTS.find(function(x){ return x.barcode===bc; }); return p ? p.name : bc; };
+  Object.keys(g).forEach(function(bc){ var n=today.gifts[bc]||0; if(n<g[bc]) out.push('מתנה שהייתה בהצעה '+(n?'ירדה ל-'+n+' יח\'':'כבר לא ניתנת')+': '+nm(bc)); });
+  Object.keys(today.gifts).forEach(function(bc){ if(!g[bc]) out.push('נוספה מתנה שלא הייתה בהצעה: '+nm(bc)); });
+  return out;
+}
+// חלון הבחירה: לכל פריט — להישאר במחיר ההצעה או לעבור למחיר של היום. cb(null)=ביטול, אחרת {ברקוד:true} למי שעובר להיום
+function _quotePriceDialog(q, diffs, notes, okLabel, cb){
+  var old=document.getElementById('quotePriceDlg'); if(old) old.remove();
+  var ov=document.createElement('div'); ov.id='quotePriceDlg';
+  ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','qpdTitle');
+  ov.style.cssText='position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:12px;direction:rtl';
+  var nis=function(v){ return '₪'+Number(v).toLocaleString('he-IL'); };
+  var opt=function(i,v,title,price,bonus,on){
+    return '<label style="flex:1;min-width:0;display:flex;gap:7px;align-items:center;padding:9px;border:1.5px solid #c9d0dc;border-radius:10px;cursor:pointer;background:#fff;color:#14213a">'+
+      '<input type="radio" name="qpd'+i+'" value="'+v+'"'+(on?' checked':'')+' style="width:18px;height:18px;accent-color:#6a35e0;flex-shrink:0">'+
+      '<span style="min-width:0"><span style="display:block;font-size:.72rem;color:#4a566b">'+title+'</span><b style="font-size:1rem">'+nis(price)+'</b>'+
+      (bonus?'<span style="display:block;font-size:.72rem;color:#14703a">+ '+bonus+' בונוס</span>':'')+'</span></label>'; };
+  var btn='flex:1;padding:9px;border-radius:10px;border:1.5px solid #6a35e0;background:#fff;color:#5524c4;font-weight:700;font-size:.8rem;cursor:pointer';
+  ov.innerHTML='<div style="background:#fff;color:#14213a;border-radius:16px;width:100%;max-width:520px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden">'+
+    '<div style="padding:16px 16px 10px"><h3 id="qpdTitle" style="margin:0 0 4px;font-size:1.02rem;color:#14213a">המחירים השתנו מאז ההצעה</h3>'+
+      '<div style="font-size:.8rem;color:#4a566b">'+escapeHtml(q.customerName||'ללא שם')+' · הצעה מ-'+escapeHtml(String(q.updatedAt||q.date||'').split(',')[0])+' · לפני מע"מ</div>'+
+      '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" data-all="q" style="'+btn+'">הכול לפי ההצעה</button><button type="button" data-all="n" style="'+btn+'">הכול לפי היום</button></div></div>'+
+    '<div style="overflow-y:auto;padding:0 16px;flex:1;-webkit-overflow-scrolling:touch">'+
+      diffs.map(function(d,i){ var c=d.tone==='down'?'background:#e3f5e9;color:#14602f':'background:#fdeceb;color:#a3201a';
+        return '<div style="padding:11px 0;border-top:1px solid #e3e7ee"><div style="font-size:.84rem;font-weight:700;color:#14213a">'+escapeHtml(d.name)+'</div>'+
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:5px 0 7px;font-size:.74rem;color:#4a566b"><span style="'+c+';padding:2px 8px;border-radius:20px;font-weight:700">'+escapeHtml(d.why)+'</span><span>'+d.qty+' יח\''+(d.manual?' · בהצעה נקבע מחיר ידני':'')+'</span></div>'+
+          '<div style="display:flex;gap:8px">'+opt(i,'q','בהצעה',d.op,d.ob,true)+opt(i,'n','היום',d.np,d.nb,false)+'</div></div>'; }).join('')+
+      (notes.length?'<div style="margin:6px 0 12px;padding:9px 11px;border-radius:10px;background:#fff5dc;color:#6b4a00;font-size:.78rem;line-height:1.55">'+notes.map(function(n){ return '⚠️ '+escapeHtml(n); }).join('<br>')+'</div>':'')+
+    '</div><div style="padding:12px 16px 16px;border-top:1px solid #e3e7ee">'+
+      '<div id="qpdSum" aria-live="polite" style="font-size:.82rem;font-weight:700;margin-bottom:9px;color:#14213a"></div>'+
+      '<div style="display:flex;gap:8px"><button type="button" data-ok="1" style="flex:2;padding:12px;border:none;border-radius:10px;background:#187a3d;color:#fff;font-weight:700;font-size:.92rem;cursor:pointer">'+okLabel+'</button>'+
+      '<button type="button" data-x="1" style="flex:1;padding:12px;border:1.5px solid #c9d0dc;border-radius:10px;background:#fff;color:#14213a;font-size:.88rem;cursor:pointer">ביטול</button></div></div></div>';
+  var pick=function(i){ var r=ov.querySelector('input[name=qpd'+i+']:checked'); return r && r.value==='n'; };
+  var sum=function(){
+    var dl=0; diffs.forEach(function(d,i){ if(pick(i)) dl+=(d.np-d.op)*d.qty; });
+    var base=(q.items||[]).reduce(function(s,it){ return s+(Number(it.price)||0)*(Number(it.qty)||0); },0);
+    ov.querySelector('#qpdSum').textContent='סה"כ פריטים: '+nis(Math.round(base+dl))+(dl?' ('+(dl>0?'+':'−')+nis(Math.abs(Math.round(dl)))+' מול ההצעה)':' (כמו בהצעה)');
+  };
+  var close=function(res){ document.removeEventListener('keydown',esc,true); ov.remove(); cb(res); };
+  var esc=function(e){ if(e.key==='Escape'){ e.stopPropagation(); close(null); } };
+  ov.addEventListener('change',sum);
+  ov.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    if(b.dataset.all){ ov.querySelectorAll('input[value='+b.dataset.all+']').forEach(function(r){ r.checked=true; }); sum(); }
+    else if(b.dataset.x) close(null);
+    else if(b.dataset.ok){ var res={}; diffs.forEach(function(d,i){ if(pick(i)) res[d.bc]=true; }); close(res); }
+  });
+  document.addEventListener('keydown',esc,true);
+  document.body.appendChild(ov); sum(); ov.querySelector('[data-ok]').focus();
+}
+// טוען הצעה לעגלה במחירים, בבונוסים ובהערות שנקבעו בה — חוץ מפריטים ב-useNow, שנטענים במחיר ובבונוס של היום.
+// מחזיר את שמות הפריטים שכבר אינם בקטלוג ולכן לא נטענו.
+function _loadQuoteIntoCart(q, useNow){
+  useNow=useNow||{};
+  var items=JSON.parse(JSON.stringify(q.items||[])), missing=[];
+  if(typeof _clearFreeItems==='function') _clearFreeItems();
+  if(typeof _clearPctBonus==='function') _clearPctBonus();
+  itemNotes={}; bonusOrders={}; window._priceOverride={}; window._quoteBonus={}; window._duplicatedBarcodes={};
+  window._agentCustomerPopupShown=true;
+  _loadDraftIntoCart({items:items, customerName:q.customerName, customerNumber:q.customerNumber, orderNumber:q.orderNum, agent:q.agent,
+    fields:q.fields, ownerIsCustomer:false});
+  // שדות ריקים בהצעה מנקים שאריות מהעגלה הקודמת (_loadDraftIntoCart ממלא רק ערכים קיימים)
+  if(!q.customerName) document.getElementById('customerName').value='';
+  if(!q.customerNumber) document.getElementById('customerNumber').value='';
+  if(!q.orderNum) document.getElementById('orderNumber').value='';
+  if(typeof _refreshCustomerContext==='function') _refreshCustomerContext();
+  items.forEach(function(it){
+    var bc=it.barcode, p=ALL_PRODUCTS.find(function(x){ return x.barcode===bc; });
+    if(!p){ missing.push(it.name||bc); delete orders[bc]; delete orderPrices[bc]; return; }
+    if(it.note) itemNotes[bc]=it.note;
+    if(!useNow[bc] && !p.__free && !p.__pct_bonus && it.bonus!=null && getBonusQty(p)!==Number(it.bonus)){
+      bonusOrders[bc]=Number(it.bonus)||0;
+      // מבצע/חיסול שנכנסו מאז מאפסים בונוס; מי שנשאר בהצעה מקבל את הבונוס שהובטח בה
+      if(getBonusQty(p)!==Number(it.bonus)) window._quoteBonus[bc]=Number(it.bonus)||0;
+    }
+  });
+  items.forEach(function(it){
+    var bc=it.barcode, p=orders[bc]>0 ? ALL_PRODUCTS.find(function(x){ return x.barcode===bc; }) : null;
+    if(!p || useNow[bc] || p.__free || p.__pct_bonus || !_validOvp(it.price)) return;
+    if(Math.abs(roundHalf(parseFloat(getEffectiveDealerPrice(p))||0)-Number(it.price))>0.005) window._priceOverride[bc]=Number(it.price);
+  });
+  refreshOrderPrices(); updateBar(); renderCards(); updateDraftBtn();
+  return missing;
+}
+// לפני טעינה — מביאים את הגרסה העדכנית, כדי לא לערוך או להזמין הצעה שכבר השתנתה או הוזמנה ממכשיר אחר
+function _openQuote(id, cb){
+  _syncQuotesFromCloud().then(function(ok){
+    var q=_findQuote(id);
+    if(!q){ alert('ההצעה כבר לא קיימת — נמחקה או הפכה להזמנה ממכשיר אחר'); _renderQuotes(''); return; }
+    if(!ok && !confirm('אין חיבור לשרת, ולכן אי אפשר לוודא שההצעה לא שונתה או הוזמנה ממכשיר אחר.\nלהמשיך עם העותק שבמכשיר?')) return;
+    cb(q);
+  });
+}
+function _setQuoteMode(on){
+  if(window._draftAutoSaveTimer){ clearTimeout(window._draftAutoSaveTimer); window._draftAutoSaveTimer=null; }
+  window._quoteMode=!!on;
+  try{ if(on) localStorage.setItem('bc_quote_mode','1'); else localStorage.removeItem('bc_quote_mode'); }catch(e){}
+}
+function _afterQuoteLoad(q, missing){
+  window._activeQuote={id:q.id, name:String(q.customerName||'').trim(), num:String(q.customerNumber||'').trim()};
+  _closeHistPanel(); updateDraftBtn();
+  if(missing.length) alert('פריטים שכבר לא בקטלוג ולא נטענו:\n• '+missing.join('\n• '));
+}
 function _editQuote(id){
-  var q=_findQuote(id); if(!q){ alert('הצעה לא נמצאה'); return; }
-  var hasItems = Object.keys(orders).filter(function(k){return k!=='__shipping__';}).length > 0;
-  if(hasItems && !confirm('לטעון את הצעת המחיר לעריכה? ההזמנה הנוכחית תוחלף.')) return;
-  _loadDraftIntoCart({items:q.items, customerName:q.customerName, customerNumber:q.customerNumber, orderNumber:q.orderNum, agent:q.agent});
-  _closeHistPanel();
+  if(window._editingOrder){ alert('פתוחה עריכה של הזמנה. סיים או בטל אותה קודם.'); return; }
+  _openQuote(id, function(q){
+    if(_quoteCartBusy() && !confirm('לטעון את הצעת המחיר לעריכה? ההזמנה הנוכחית תוחלף.')) return;
+    var today=_quoteToday(q), diffs=_quoteDiffs(q, today), go=function(useNow){
+      if(!useNow) return;
+      _setQuoteMode(true);   // קודם המצב ואז הטעינה — שהעריכה לא תישמר ללקוח כטיוטת הזמנה
+      _afterQuoteLoad(q, _loadQuoteIntoCart(q, useNow));
+    };
+    if(diffs.length) _quotePriceDialog(q, diffs, _quoteGiftNotes(q, today), 'המשך לעריכה', go); else go({});
+  });
 }
 function _sendQuoteAsOrder(id){
-  var q=_findQuote(id); if(!q){ alert('הצעה לא נמצאה'); return; }
-  if(!confirm('לשלוח את הצעת המחיר כהזמנה? פעולה זו תוריד מהמלאי כמו הזמנה רגילה.')) return;
-  _loadDraftIntoCart({items:q.items, customerName:q.customerName, customerNumber:q.customerNumber, orderNumber:q.orderNum, agent:q.agent});
-  _closeHistPanel();
-  setTimeout(function(){
-    try{
-      doExportExcel();
-      // ההצעה הפכה להזמנה — הסר אותה מרשימת ההצעות
-      _saveQuotes(_getQuotes().filter(function(x){return x.id!==id;}));
-    }catch(e){ alert('שגיאה: '+e.message); }
-  }, 150);
+  if(window._editingOrder){ alert('פתוחה עריכה של הזמנה. סיים או בטל אותה קודם.'); return; }
+  _openQuote(id, function(q){
+    var find=function(bc){ return ALL_PRODUCTS.find(function(x){ return x.barcode===bc; }); };
+    if((q.items||[]).some(function(it){ var p=find(it.barcode); return p && p.quote_only; })){
+      alert('בהצעה יש פריטי CONOWAVE, שהם להצעת מחיר בלבד ואי אפשר להזמין אותם מהקטלוג.'); return;
+    }
+    var today=_quoteToday(q), diffs=_quoteDiffs(q, today), notes=_quoteGiftNotes(q, today), low=[];
+    (q.items||[]).forEach(function(it){
+      var p=find(it.barcode); if(!p || it.free || it.pb) return;
+      if(getStockNum(p.stock) < (Number(it.qty)||0)+(Number(it.bonus)||0)) low.push('חסר במלאי — '+it.name+': בהצעה '+it.qty+', במלאי '+getStockNum(p.stock));
+    });
+    notes=notes.concat(low.slice(0,8)); if(low.length>8) notes.push('ועוד '+(low.length-8)+' פריטים שחסרים במלאי');
+    if(_quoteCartBusy()) notes.push('העגלה הנוכחית תוחלף');
+    var go=function(useNow){
+      if(!useNow) return;
+      _setQuoteMode(false);
+      _afterQuoteLoad(q, _loadQuoteIntoCart(q, useNow));
+      if(_quoteCartBusy()) sendOrder();
+    };
+    if(diffs.length){ _quotePriceDialog(q, diffs, notes, 'המשך להזמנה', go); return; }
+    if(confirm('להפוך את הצעת המחיר של '+(q.customerName||'(ללא שם)')+' להזמנה?\nההצעה תיטען לעגלה ותיפתח לבדיקה לפני השליחה.'+
+      (notes.length ? '\n\n⚠️ '+notes.join('\n⚠️ ') : ''))) go({});
+  });
+}
+// נקרא כשההזמנה נשלחה באמת (וואטסאפ / מייל / אקסל): רק אז ההצעה יוצאת מהרשימה, בכל המכשירים
+function _quoteBecameOrder(name, num){
+  var a=window._activeQuote; window._activeQuote=null;
+  if(!a || !(a.num ? a.num===String(num||'').trim() : a.name===String(name||'').trim())) return;
+  _dropLocalQuote(a.id);
+  var post=function(n){ _quotePost({action:'convertQuote',id:a.id}).then(function(d){ if(!d||!d.ok) throw 0; })
+    .catch(function(){ if(n>0) setTimeout(function(){ post(n-1); }, 4000); }); };
+  post(3);
 }
 
 // צפייה בטיוטה — תצוגה מקדימה של הפריטים
@@ -16970,14 +17217,14 @@ function _validOvp(v) {
 // 08/12/26: המחיר האמיתי של שורת טיוטה לתצוגה המקדימה — אותו חישוב של העגלה (מבצע, חיסול, הנחת לקוח, מפיץ, מחיר ידני).
 // בטיוטה נשמר price = מחיר סוחר רגיל, ולכן התצוגה הראתה מחיר סוחר גם כשבעגלה נכנס מחיר מבצע.
 // מחושב בהקשר של לקוח הטיוטה (שדות לקוח, דגלי מימושים/מפיץ, כמויות, מחירים ידניים) ומשוחזר מיד בסיום.
-function _draftPreviewPrices(draft) {
+function _draftPreviewPrices(draft, extra) {   // extra.bonus / extra.gifts — ממולאים בבונוס האוטומטי ובמתנות של היום
   var out = {};
   var items = (draft && draft.items) || [];
   var elN = document.getElementById('customerName'), elC = document.getElementById('customerNumber');
   var sv = {
     name: elN ? elN.value : null, num: elC ? elC.value : null,
     impl: window._agentSelectedCustomerRealization, dist: window._agentSelectedCustomerDist,
-    orders: orders, ovr: window._priceOverride
+    orders: orders, ovr: window._priceOverride, bon: bonusOrders, qb: window._quoteBonus
   };
   try {
     var dName = String(draft.customerName || '').trim(), dNum = String(draft.customerNumber || '').trim();
@@ -17003,16 +17250,19 @@ function _draftPreviewPrices(draft) {
       if (_validOvp(it.ovp)) ov[bc] = Number(it.ovp);
     });
     orders = o; window._priceOverride = ov;
+    if (extra) { bonusOrders = {}; window._quoteBonus = {}; }
     var all = (typeof ALL_PRODUCTS !== 'undefined') ? ALL_PRODUCTS : PRODUCTS;
     Object.keys(o).forEach(function(bc) {
       var p = all.find(function(x) { return x.barcode === bc; });
       if (!p) return;
       var v = parseFloat(getEffectiveDealerPrice(p));
       if (isFinite(v)) out[bc] = roundHalf(v);
+      if (extra && extra.bonus) extra.bonus[bc] = getBonusQty(p) || 0;
     });
+    if (extra && extra.gifts) Object.assign(extra.gifts, _buildGiftMap());
   } catch (e) {
   } finally {
-    orders = sv.orders; window._priceOverride = sv.ovr;
+    orders = sv.orders; window._priceOverride = sv.ovr; bonusOrders = sv.bon; window._quoteBonus = sv.qb;
     window._agentSelectedCustomerRealization = sv.impl; window._agentSelectedCustomerDist = sv.dist;
     if (elN && sv.name !== null) elN.value = sv.name;
     if (elC && sv.num !== null) elC.value = sv.num;
@@ -17032,7 +17282,7 @@ function _showDraftPreviewModal(draft, customerName, opts) {
     modal.style.cssText = 'background:#1a1a2e;border:1px solid #444;border-radius:16px;padding:16px;width:94%;max-width:520px;max-height:85vh;overflow-y:auto;direction:rtl;-webkit-overflow-scrolling:touch';
     
     var hdr = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">' +
-      '<h3 style="color:#a87fff;margin:0;font-size:.95rem">👁 טיוטה: ' + escapeHtml(customerName) + '</h3>' +
+      '<h3 style="color:#a87fff;margin:0;font-size:.95rem">👁 ' + ((opts && opts.title) || 'טיוטה') + ': ' + escapeHtml(customerName) + '</h3>' +
       '<button onclick="this.closest(\'div[style*=position]\').remove()" style="background:none;border:none;color:#aaa;font-size:1.3rem;cursor:pointer">✕</button></div>';
     
     var info = '';
