@@ -27533,11 +27533,18 @@ function _agingToday() { var d = new Date(); return d.getFullYear() + '-' + ('0'
 // מועד הגבייה בפועל: תאריך הערך + דחיית הגבייה של הלקוח (השרת מחשב dueDate; ערך = לפי הדוח)
 function _agingDue(r) { return String(r.dueDate || r.valueDate || ''); }
 function _agingOverdue(r) { return _agingDue(r) < _agingToday(); }
-function _agingSetGrace(rows, days) {
-  days = Number(days) || 0;
+// cutoff: חשבונית שהוצאה אחרי היום הזה בחודש נחשבת לחודש הבא (טונר בי נקסט 25; מגיע מהשרת, AGING_CUTOFF)
+function _agingSetGrace(rows, days, cutoff) {
+  days = Number(days) || 0; cutoff = Number(cutoff) || 0;
   (rows || []).forEach(function (r) {
     var m = String(r.valueDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-    r.dueDate = m && days ? _agingIso(new Date(+m[1], m[2] - 1, +m[3] + days, 12)) : r.valueDate;
+    if (!m) { r.dueDate = r.valueDate; return; }
+    var y = +m[1], mo = +m[2], d = +m[3];
+    if (cutoff && r.type === 'חשבונית' && +String(r.docDate || '').slice(8, 10) > cutoff) {
+      var last = new Date(y, mo, 0, 12).getDate(), nl = new Date(y, mo + 1, 0, 12).getDate();
+      d = d === last ? nl : Math.min(d, nl); mo++;
+    }
+    r.dueDate = _agingIso(new Date(y, mo - 1, d + days, 12));
   });
 }
 // מספר המסמך כמו באפליקציית הגבייה: זיכוי ותקבול עם קידומת CN
@@ -27773,7 +27780,7 @@ function _agingLoad(num, name) {
     _agingApplyPaid(rows, d.collections);
     var sel = {}, _netOver = _agingOverdueAmt(_agingLive(rows));
     if (_netOver >= 1) rows.forEach(function (r, i) { if (!r._paid && _agingOverdue(r)) sel[i] = true; });   // ברירת מחדל: מה שבאיחור — רק אם נשאר איחור אחרי קיזוז
-    _aging = {num: d.num, name: d.name || name || '', agent: d.agent, rows: rows, contact: d.contact || {}, meta: d.meta || {}, sel: sel, note: '', mode: 'selected',
+    _aging = {num: d.num, name: d.name || name || '', agent: d.agent, rows: rows, contact: d.contact || {}, cutoffDay: d.cutoffDay || 0, meta: d.meta || {}, sel: sel, note: '', mode: 'selected',
               collections: (d.collections || []).slice().sort(function (x, y) { return x.createdAt < y.createdAt ? 1 : -1; }),
               receipts: d.receipts || [], showRc: false, rcOpen: {}};
     _agingRender();
@@ -27808,6 +27815,7 @@ function _agingRender() {
         var cr = _agingCredit(a);
         return '<br>💳 אשראי: ' + (cr ? '<b>' + _agingCreditLabel(cr) + '</b> <span style="color:#6f7aa0;font-size:.74rem">(' + cr.src + ')</span>' : '<span style="color:#6f7aa0">לא ידוע</span>') +
           (_agingGraceLabel(c) ? ' <span style="color:#ffd27a;font-size:.78rem">· ⏱ ' + _agingGraceLabel(c) + '</span>' : '') +
+          (_aging.cutoffDay ? ' <span style="color:#ffd27a;font-size:.78rem">· ⏱ חשבונית אחרי ה-' + _aging.cutoffDay + ' נחשבת לחודש הבא</span>' : '') +
           ' &nbsp; 💵 תנאי תשלום: ' + (c.payMethod ? '<b>' + _agingEsc(c.payMethod) + '</b>' : '<span style="color:#6f7aa0">לא הוגדר</span>');
       })() +
     '</div></div>';
@@ -27978,7 +27986,7 @@ function _agingSaveContact() {
   var params = {cust: _aging.num, contact: g('agC_contact'), phone: g('agC_phone'), email: g('agC_email'), address: (_aging.contact || {}).address || '',
                 creditDays: g('agC_credit').replace(/\D/g, ''), payMethod: g('agC_pay'), graceDays: g('agC_grace').replace(/\D/g, ''), noVat: g('agC_novat')};
   _agingApi('saveAgingContact', params).then(function (d) {
-    if (d && d.ok) { _aging.contact = d.contact || params; _agingSetGrace(_aging.rows, _aging.contact.graceDays); _agingRender(); }
+    if (d && d.ok) { _aging.contact = d.contact || params; _agingSetGrace(_aging.rows, _aging.contact.graceDays, _aging.cutoffDay); _agingRender(); }
     else alert('השמירה נכשלה' + (d && d.error ? ': ' + d.error : ''));
   }).catch(function () { alert('שגיאת תקשורת — לא נשמר'); });
 }
