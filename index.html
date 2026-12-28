@@ -1719,7 +1719,7 @@ var RET_ST = {OPEN:'פתוח', COLL:'נאסף מהסניף', DELIV:'נמסר ב�
 var _retData = null, _retLoading = false, _retErr = '', _retSel = null, _retDocId = null, _retEdit = {}, _retList = [], _retBr = null, _retBrList = [],
     _retAll = false, _retAgent = null, _retTest = false, _retColl = {}, _retDlv = {}, _retNew = null, _retWb = null, _retSaved = {}, _retDlvTab = 'wait', _retDlvQ = '', _retQ = '', _retNoteEd = {}, _retDirty = {}, _retNoteDirty = {}, _retSaving = false;
 function _retReset() {
-  _retSaved = {}; _retDlvTab = 'wait'; _retDlvQ = ''; _retQ = ''; _retNoteEd = {}; _retDirty = {}; _retNoteDirty = {}; _retSaving = false;
+  _retSaved = {}; _retDlvTab = 'wait'; _retDlvQ = ''; _retQ = ''; _retNoteEd = {}; _retDirty = {}; _retNoteDirty = {}; _retSaving = false; _retFileCache = {};
   _retData = null; _retErr = ''; _retSel = null; _retDocId = null; _retEdit = {}; _retList = []; _retBr = null; _retBrList = [];
   _retAll = false; _retAgent = null; _retTest = false; _retColl = {}; _retDlv = {}; _retNew = null; _retWb = null;
 }
@@ -2855,8 +2855,8 @@ function _retLogoData() {
 }
 function _retPrivPdf(r) {
   if (!window.jspdf || !window.jspdf.jsPDF || typeof html2canvas === 'undefined') return Promise.reject(new Error('ספריית ה-PDF עוד נטענת — נסה שוב בעוד שנייה'));
-  return _retLogoData().then(function (logo) { return new Promise(function (resolve, reject) {
-    var E = _retEsc, rows = '', t = _retPrivTot(r.items), no = _retDocNum(r);
+  return Promise.all([_retLogoData(), _retPdfPhotos(r, _retDocNum(r))]).then(function (pre) { return new Promise(function (resolve, reject) {
+    var logo = pre[0], photos = pre[1], E = _retEsc, rows = '', t = _retPrivTot(r.items), no = _retDocNum(r);
     (r.items || []).forEach(function (it, k) {
       var p = it.bc ? _retProdByBc(it.bc) : null, img = '';
       try { img = p ? (getGlobalImg(p) || (p.images && p.images[0]) || p.img || '') : ''; } catch (e) {}
@@ -2894,6 +2894,10 @@ function _retPrivPdf(r) {
       var pdf = new window.jspdf.jsPDF('p', 'mm', 'a4'), pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), m = 8;
       var iw = pw - m * 2, ih = canvas.height * iw / canvas.width, ch = ph - m * 2, pages = Math.max(1, Math.ceil((ih - 0.05) / ch)), data = canvas.toDataURL('image/jpeg', 0.85);
       for (var pg = 0; pg < pages; pg++) { if (pg) pdf.addPage(); pdf.addImage(data, 'JPEG', m, m - pg * ch, iw, ih, 'rimg', 'FAST'); }
+      photos.forEach(function (p, i) {   // כל תמונה בעמוד משלה, ממורכזת
+        pdf.addPage(); var s = Math.min((pw - m * 2) / p.w, (ph - m * 2) / p.h), w = p.w * s, h = p.h * s;
+        pdf.addImage(p.data, 'JPEG', (pw - w) / 2, m, w, h, 'photo' + i, 'FAST');
+      });
       var fn = ('תעודת החזרה ' + no + ' ' + r.branch).replace(/[\\\/:*?"<>|]/g, '_') + '.pdf';
       resolve({blob: pdf.output('blob'), b64: String(pdf.output('datauristring')).split(',')[1], name: fn});
     }).catch(function (e) { holder.remove(); reject(e); });
@@ -2939,14 +2943,72 @@ function _retNewSetWh(k, el) {
 }
 /* לקוח פרטי — "שמור" מייצר 2 קבצים: PDF ללקוח (💬 שלח ללקוח בוואטסאפ) ואקסל לרכזת ההחזרות,
    שיוצא אליה רק במסירה במחסן קומה 6 יחד עם הרשתות (מחסן 20 — בשליחויות עם שטר מטען). */
+/* קבצים שצורפו לתעודה (מרקו 28/12/26): כפתור צפייה, והתמונות נכנסות כעמודים ב-PDF ללקוח.
+   הקבצים פרטיים ב-Drive ומגיעים מהשרת לפי הרשאה. נטענים מראש בפתיחת התעודה — השיתוף בטלפון חייב להיפתח סמוך ללחיצה. */
+var _retFileCache = {};
+function _retFileGet(r, k) {
+  var key = r.id + '|' + k + '|' + r.fileList[k].name;
+  if (!_retFileCache[key]) {
+    _retFileCache[key] = _retPost({action: 'retFile', id: r.id, k: k}).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || 'הקובץ לא נטען');
+      return res;
+    });
+    _retFileCache[key].catch(function () { delete _retFileCache[key]; });
+  }
+  return _retFileCache[key];
+}
+function _retIsImg(f) { return /^image\//.test(f.mime || ''); }
+function _retFilesHtml(r) {
+  if (!r.fileList || !r.fileList.length) return r.files ? '<br>📎 ' + _retEsc(r.files) : '';
+  return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">' + r.fileList.map(function (f, k) {
+    if (_retIsImg(f)) _retFileGet(r, k).catch(function () {});
+    return '<button type="button" onclick="_retFileOpen(' + k + ',this)" style="font:inherit;font-weight:700;padding:8px 12px;border-radius:10px;border:none;background:#1f5fae;color:#fff;cursor:pointer">' +
+      (_retIsImg(f) ? '🖼️ הצג תמונה' : '📎 פתח קובץ') + (r.fileList.length > 1 ? ' ' + (k + 1) : '') + '</button>';
+  }).join('') + '</div>';
+}
+function _retFileOpen(k, btn) {
+  var r = _retCur(); if (!r || !r.fileList || !r.fileList[k]) return;
+  var t = btn.textContent; btn.disabled = true; btn.textContent = 'טוען…';
+  _retFileGet(r, k).then(function (f) {
+    if (_retIsImg(f)) { openLightbox(['data:' + f.mime + ';base64,' + f.b64], 0); return; }
+    var bin = atob(f.b64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    _retDlBlob(new Blob([u8], {type: f.mime}), f.name);
+  }).catch(function (e) { alert('הקובץ לא נפתח: ' + e.message); })
+    .then(function () { btn.disabled = false; btn.textContent = t; });
+}
+/* התמונות המצורפות כתמונות מוכנות ל-PDF, עם כותרת (jsPDF לא כותב עברית — הכותרת מצוירת) */
+function _retPdfPhotos(r, no) {
+  var ks = (r.fileList || []).map(function (f, k) { return _retIsImg(f) ? k : -1; }).filter(function (k) { return k >= 0; });
+  return Promise.all(ks.map(function (k, n) {
+    return _retFileGet(r, k).then(function (f) {
+      return new Promise(function (ok, rej) {
+        var im = new Image();
+        im.onload = function () {
+          var W = Math.max(900, im.width), H = Math.round(im.height * W / im.width), top = Math.round(W * 0.06), cv = document.createElement('canvas');
+          cv.width = W; cv.height = H + top;
+          var x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+          x.fillStyle = '#111'; x.font = '700 ' + Math.round(W * 0.026) + 'px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl';
+          x.fillText('תמונה מצורפת לתעודת החזרה ' + no + (ks.length > 1 ? ' (' + (n + 1) + ' מתוך ' + ks.length + ')' : ''), W / 2, top / 2);
+          x.drawImage(im, 0, top, W, H);
+          ok({data: cv.toDataURL('image/jpeg', 0.82), w: cv.width, h: cv.height});
+        };
+        im.onerror = function () { rej(new Error('תמונה לא נקראה')); };
+        im.src = 'data:' + f.mime + ';base64,' + f.b64;
+      });
+    });
+  })).catch(function (e) {
+    if (confirm('התמונה המצורפת לא נטענה (' + e.message + ').\nלהכין את ה-PDF בלי התמונה?')) return [];
+    throw new Error('ה-PDF לא הוכן — נסה שוב');
+  });
+}
 function _retPrivSendBar(r) {
   var btn = 'flex:1;min-width:0;padding:10px 6px;border-radius:10px;border:none;color:#fff;font-weight:800;font-size:.86rem;cursor:pointer';
   var fin = _retFinal(r), to = fin ? '' : ((r.items || []).some(function (it) { return it.wh === '20'; }) ? 'יצורף במשלוח לאיסוף שליחויות למחסן 20' : 'יצורף במסירה במחסן קומה 6');
   return '<div class="ret-done">✓ התעודה נשמרה · ' + _retFmtDT(r.collectedAt) + ' ע"י ' + _retEsc(r.collectedBy) +
     '<br>נוצרו 2 קבצים: 📄 PDF ללקוח · 📊 אקסל לרכזת ההחזרות' + (to ? ' (' + to + ')' : '') +
     (fin ? '<br>✅ ' + _retEsc(r.status) + ' · ' + _retFmtDT(r.doneAt) + ' ע"י ' + _retEsc(r.doneBy) + (r.waybill ? ' · שטר מטען: ' + _retEsc(r.waybill) : '') : '') +
-    (r.files ? '<br>📎 ' + _retEsc(r.files) : '') +
-    '<br>' + (r.sentCust ? '💬 נשלח ללקוח ' + _retEsc(String(r.sentCust).replace(/\d{4}-\d\d-\d\d \d\d:\d\d/, function (d) { return _retFmtDT(d); })) : '<span style="opacity:.75">💬 עוד לא נשלח ללקוח</span>') + '</div>' +
+    _retFilesHtml(r) +
+    (r.fileList && r.fileList.length ? '' : '<br>') + (r.sentCust ? '💬 נשלח ללקוח ' + _retEsc(String(r.sentCust).replace(/\d{4}-\d\d-\d\d \d\d:\d\d/, function (d) { return _retFmtDT(d); })) : '<span style="opacity:.75">💬 עוד לא נשלח ללקוח</span>') + '</div>' +
     '<div style="display:flex;gap:8px;margin:8px 0 4px">' +
     '<button type="button" id="retPSendC" onclick="_retPrivSendCust()" style="' + btn + ';background:#1fa855">💬 שלח ללקוח</button>' +
     '<button type="button" onclick="_retPrivPdfDl()" style="' + btn + ';background:#7b52d6">📄 PDF</button>' +
@@ -2968,7 +3030,7 @@ function _retPrivSendCust() {
     if (file && navigator.canShare && navigator.canShare({files: [file]})) {
       if (m) m.textContent = 'בחר וואטסאפ ואת הלקוח בחלון השיתוף';
       navigator.share({files: [file], title: o.name, text: text}).then(function () { if (m) m.textContent = ''; mark(); })
-        .catch(function (e) { if (m) m.textContent = e && e.name === 'AbortError' ? 'השליחה בוטלה' : '✗ השיתוף נכשל: ' + (e && e.message || ''); });
+        .catch(function (e) { if (m) m.textContent = e && e.name === 'AbortError' ? 'השליחה בוטלה' : e && e.name === 'NotAllowedError' ? 'ה-PDF מוכן — לחץ שוב על "שלח ללקוח"' : '✗ השיתוף נכשל: ' + (e && e.message || ''); });
     } else {   // מחשב — אין שיתוף קבצים: ה-PDF יורד, ומצרפים אותו בוואטסאפ ידנית
       _retDlBlob(o.blob, o.name);
       if (m) m.textContent = 'ה-PDF ירד למחשב — צרף אותו בוואטסאפ ללקוח';
