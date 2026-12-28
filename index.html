@@ -9913,6 +9913,7 @@ function renderCards() {
           <button class="spec-btn${hasDescContent(p) ? ' spec-btn-active' : ''}" onclick="openDescModal('${p.barcode}',event)">📄 תיאור</button><button class="spec-btn${hasSpecContent(p) ? ' spec-btn-active' : ''}" onclick="openSpecModal('${p.barcode}',event)">🔧 מפרט טכני</button>${PRODUCT_COMPARISON[p.barcode] ? `<button class="spec-btn spec-btn-active" onclick="openComparisonModal('${p.barcode}',event)">🆚 השוואה</button>` : ''}${(typeof PRODUCT_LEAFLET !== 'undefined' && PRODUCT_LEAFLET[p.barcode]) ? `<button class="spec-btn spec-btn-active spec-btn-leaflet ${(PRODUCT_LEAFLETS[PRODUCT_LEAFLET[p.barcode]]||{}).cls||''}" onclick="openLeafletModal('${p.barcode}',event)">📰 עלון</button>` : ''}${p.carton_qty ? `<span class="carton-tag">📦 כמות בקרטון: ${p.carton_qty}</span>` : ''}
         </div>
         <div class="card-name">${p.name_html||p.name}${p.is_machine ? '<span style="color:#e74c3c;font-weight:700;font-size:.75em;margin-right:4px"> למכונה</span>' : ''}</div>
+        ${_whNote(p.barcode) ? '<div style="padding:3px 10px 0;direction:rtl"><span class="wh-tag" style="display:inline-block;background:#c62828;color:#fff;border-radius:5px;padding:2px 8px;font-size:.72rem;font-weight:800">🏬 ' + _whNote(p.barcode) + '</span></div>' : ''}
         ${p.warranty ? '<div style="padding:2px 10px 0;font-size:.72rem;color:#e74c3c;font-weight:700;direction:rtl">🛡 ' + p.warranty + '</div>' : ''}
         ${(p.stock === STOCK_UNKNOWN && window._invLoaded && !_showComingSoon && !p.quote_only && _roleBucket() !== 'agent')
           ? '<div style="padding:2px 10px 0;font-size:.72rem;color:#ffb300;font-weight:700;direction:rtl">אין נתון מלאי — פנה לסוכן</div>' : ''}
@@ -10066,6 +10067,12 @@ function isIndependenceActive() {
   return now >= start && now <= end;
 }
 
+
+// ══ מחסן 113 (מרקו 28/12/26, רשימת יותם) ══
+// הברקודים האלה לא נמצאים במחסן הכללי אלא במחסן 113. המלאי שלהם בגיליון = המלאי במחסן 113.
+// מסומנים בכרטיס המוצר ובאדום באקסל ההזמנה. tools/stock_request_xlsx.py קורא את הרשימה מכאן.
+const WAREHOUSE_113 = ["4010118717963", "4010118718977", "4010118004209", "4010118004216", "4010118004490", "4010118002564", "4010118008658", "4010118010316", "4010118010323", "4010118010811", "4010118937231", "4010118002540", "4010118003868", "4010118010293", "4010118010309"];
+function _whNote(bc) { return WAREHOUSE_113.indexOf(String(bc)) !== -1 ? 'מחסן 113' : ''; }
 
 // ══ מכירה מוקדמת ══
 // רשימת ברקודים של מוצרים שזמינים למכירה מוקדמת בעת שאזל המלאי
@@ -11098,6 +11105,8 @@ function doExportExcel() {
         _xlNote = (_xlNote ? _xlNote + ' | ' : '') + _xlCustDisc.label;
       }
       if (p.incoming_qty > 0) _xlNote = (_xlNote ? _xlNote + ' | ' : '') + 'לספק כשיגיע מלאי';
+      var _xlWh = _whNote(p.barcode);   // מחסן 113 — ראשון בהערה, באדום
+      if (_xlWh) _xlNote = _xlWh + (_xlNote ? ' | ' + _xlNote : '');
       if (_xlNote) {
         sc(R,6,_xlNote,true,11,'FFCC0000','right',null,true);
       } else {
@@ -11115,6 +11124,7 @@ function doExportExcel() {
           sc(R,4,bq,false,11,'FF1a7a1a','center');
           var bbAddr = XLSX.utils.encode_cell({r:R,c:5});
           ws[bbAddr]={t:'s',v:String(p.barcode),s:{font:{sz:10,color:{rgb:'FF1a7a1a'}},alignment:{horizontal:'center',readingOrder:2}}};
+          if (_xlWh) sc(R,6,_xlWh,true,11,'FFCC0000','right',null,true);
           R++;
       }
       // Savings — הפרש בין מחיר מלא למחיר מבצע
@@ -11149,7 +11159,8 @@ function doExportExcel() {
       sc(R,4,bq,false,11,'FF1a7a1a','center');
       var _bbAddr = XLSX.utils.encode_cell({r:R,c:5});
       ws[_bbAddr]={t:'s',v:String(bp.barcode),s:{font:{sz:10,color:{rgb:'FF1a7a1a'}},alignment:{horizontal:'center',readingOrder:2}}};
-      sc(R,6,'',false,11,null,'right');
+      if (_whNote(bp.barcode)) sc(R,6,_whNote(bp.barcode),true,11,'FFCC0000','right',null,true);
+      else sc(R,6,'',false,11,null,'right');
       R++;
     });
 
