@@ -2492,6 +2492,8 @@ function _retPdfParse(toks, ctx) {
   if (chain === 'kravitz') {
     retNo = rx(/\b(VR\d{8,})/);
     branch = rx(/סניף:\s*([^\n]+)/);
+    var kc = /^VR\d\d(\d{3})\d{6}$/.exec(retNo);   // "קרביץ בקמפוס": שני סניפים, לפי קוד הסניף במספר התעודה
+    if (kc) branch = {'719': 'קמפוס ת"א', '709': 'קמפוס ב"ש'}[kc[1]] || branch;
     date = iso(rx(new RegExp('תאריך התעודה:?\\s*' + D)));
   } else if (chain === 'machsanei') {
     retNo = rx(/הוראת החזרה מס'?\s*:?\s*(\d{6,})/) || rx(/מספר תעודת משלוח\s*:?\s*(\d{6,})/);
