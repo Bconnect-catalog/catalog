@@ -761,6 +761,7 @@ select.modal-input option{background:#0e1828;color:#ffffff}
 .card-img-wrap:hover img.pi1,.card-img-wrap.flipped img.pi1{opacity:0;}
 .card-img-wrap img.pi1{transition:opacity 0.28s;}
 .ai-alt-chip{display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;border:1px solid rgba(45,212,214,.7);background:rgba(45,212,214,.12);color:#bff6f7;font-size:.72rem;font-weight:700;cursor:pointer;white-space:nowrap}
+.short-box{margin:10px 0;padding:9px 12px;border-radius:10px;background:#5b1420;border:1px solid #ff6b6b;color:#fff;font-size:.82rem;line-height:1.55;text-align:right;direction:rtl}.short-box button{margin-right:6px;padding:3px 12px;border-radius:999px;border:1px solid #fff;background:#fff;color:#5b1420;font-weight:700;font-size:.76rem;cursor:pointer}
 </style>
 
 <style>
@@ -1953,6 +1954,7 @@ function _retDocPage() {
   var qty = (r.items || []).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
   var all = ed.length && ed.every(function (m) { return m.have; });
   var h = _retLogoHtml(c) +
+    (prv && r.custNum ? _shortSlot(r.custNum) : '') +
     '<div class="ret-dochead"><div class="ret-dh-top"><b>' + _retEsc(c.name) + ' · ' + _retEsc(r.branch || '—') + '</b><span class="ret-st ' + _retStCls(r) + '">' + _retEsc(r.status || RET_ST.OPEN) + '</span></div>' +
     (prv ? '<div>' + (r.custNum ? 'מספר לקוח <b>' + _retEsc(r.custNum) + '</b> · ' : '') + (r.retNo ? 'תעודת לקוח <b>' + _retEsc(r.retNo) + '</b> · ' : '') + 'סוכן ' + _retEsc(r.agent || '—') + '</div>'
          : '<div>תעודת החזרה <b>' + _retEsc(r.retNo) + '</b> · ' + _retFmtDate(r.docDate || r.mailDate) + (r.manual ? ' · הוקמה ידנית' : '') + '</div>') +
@@ -2765,6 +2767,7 @@ function _retPrivPage(b, n, c) {
     (cu ? '<div class="ret-cust"><span>לקוח: <b>' + _retEsc(cu.name) + '</b>' + (cu.num ? ' · ' + _retEsc(cu.num) : '') + (cu.agent ? ' · סוכן ' + _retEsc(cu.agent) : '') + '</span>' + (edt ? '' : '<button type="button" class="ret-back" onclick="_retCustPick()">החלף לקוח</button>') + '</div>'
         : '<div class="ret-cust"><span>קודם בוחרים לקוח</span><button type="button" class="ret-back" onclick="_retCustPick()">🧑 בחר לקוח</button></div>');
   if (!cu) { b.innerHTML = h; return; }
+  if (cu.num) h += _shortSlot(cu.num);
   h += '<div class="ret-form">' +
     '<label>מספר תעודת החזרה של הלקוח<input id="retNNo" value="' + _retEsc(n.retNo) + '" oninput="_retNew.retNo=this.value" placeholder="לא חובה"></label>' +
     '<div class="ret-plbl">צירוף תעודה / צילום ההחזרה (לא חובה)<div class="ret-file" style="margin-top:0"><label class="ret-fbtn">📎 צרף קובץ<input type="file" accept="application/pdf,image/*" multiple onchange="_retPrivFiles(this)"></label>' +
@@ -3311,7 +3314,7 @@ function _retClose() { _retFlip('returns', 'home', -1); }
     <div class="modal-btns">
       <button class="modal-btn-wa" id="modalWaBtn" aria-label="שלח הזמנה בוואטסאפ">WhatsApp</button>
       <button class="modal-btn-email" id="modalEmailBtn" aria-label="שלח הזמנה באימייל" style="background:#1a6fc4;border-color:#1a6fc4;color:#fff">Email</button>
-      <button class="modal-btn-email" id="modalXlsBtn" onclick="doExportExcel()" style="background:#1e7e34;border-color:#1e7e34;color:#fff">📥 Excel</button>
+      <button class="modal-btn-email" id="modalXlsBtn" onclick="_withTerms(doExportExcel)" style="background:#1e7e34;border-color:#1e7e34;color:#fff">📥 Excel</button>
       <button class="modal-btn-email" id="modalQuoteBtn" onclick="doExportQuote()" style="background:#7a5cc4;border-color:#7a5cc4;color:#fff;display:none">📄 הצעת מחיר</button>
       <button class="modal-btn-email" id="modalQuotePdfBtn" onclick="doExportQuotePDF()" style="background:#c0392b;border-color:#c0392b;color:#fff;display:none">📄 הצעת מחיר PDF</button>
     </div>
@@ -3426,6 +3429,7 @@ function _resetSessionState() {
     window._duplicatedBarcodes = {};
     window._agentCustomerPopupShown = false;
     window._agingList = null; window._agingListMeta = null; window._agingAlerted = {};
+    window._short = null; window._shortAt = 0; window._shortBusy = null; window._payTerms = null;
     if (typeof _agingAgentSel !== 'undefined') _agingAgentSel = '';
     var _aoa = document.getElementById('agingOrderAlert'); if (_aoa) _aoa.remove();
     if (typeof _agingCloseCard === 'function') { _aging = null; _agingCloseCard(); }
@@ -11100,6 +11104,8 @@ function doExportExcel() {
       sc(R,0,txt,false,11,null,'right');
       merge(R,0,6); R++;
     });
+    var _ptXl = _payTermOf(custNum);
+    if (_ptXl) { sc(R,0,'תנאי תשלום: ' + _ptXl,true,13,'FFFF0000','right'); merge(R,0,6); R++; }
     var _edXl = (typeof _editTag === 'function' && !window._histExport) ? _editTag() : '';
     if (_edXl) { sc(R,0,_edXl,true,12,'FFE65100','right'); merge(R,0,6); R++; }
 
@@ -14591,6 +14597,7 @@ function _applyAgentCustomerMeta(name, num) {
   badge.innerHTML = '<span style="color:#ccc">לקוח נבחר: <strong style="color:#fff">' + name + '</strong></span> ' + typeTag;
   if (num && typeof _agingOrderCheck === 'function') setTimeout(function(){ _agingOrderCheck(String(num).replace(/[^0-9]/g,''), name); }, 300);
   if (num && typeof openAgingCard === 'function') badge.innerHTML +=' <button onclick="openAgingCard(\'' + String(num).replace(/[^0-9]/g,'') + '\')" style="margin-right:6px;padding:2px 10px;border-radius:999px;border:1px solid rgba(240,98,98,.6);background:rgba(240,98,98,.12);color:#ffb4b4;font-size:.75rem;cursor:pointer">💳 גיול</button>';
+  if (num && typeof _shortSlot === 'function' && _agingIsStaff()) badge.innerHTML += _shortSlot(String(num).replace(/[^0-9]/g,''));
   badge.style.display = 'block';
 }
 
@@ -15729,7 +15736,8 @@ function _xlMailAllowed() {
   var a = {}; try { a = JSON.parse(sessionStorage.getItem('bc_auth') || '{}'); } catch (e) {}
   return XL_MAIL_USERS.indexOf(String(a.user || '').trim().toLowerCase()) !== -1;
 }
-function mailHistoryXls(key, btn) {
+function mailHistoryXls(key, btn) { _withTerms(function () { _mailHistoryXls(key, btn); }); }
+function _mailHistoryXls(key, btn) {
   if (!_xlMailAllowed()) return;
   if (btn && btn.dataset.busy) return;
   var hist = window._loadedHistory || [];
@@ -16885,7 +16893,7 @@ function _attachHistButtons(el) {
     btn.addEventListener('click', function() { editHistoryItem(this.getAttribute('data-edit')); });
   });
   el.querySelectorAll('button[data-xlkey]').forEach(function(btn) {
-    btn.addEventListener('click', function() { exportHistoryToExcel(this.getAttribute('data-xlkey')); });
+    btn.addEventListener('click', function() { var k = this.getAttribute('data-xlkey'); _withTerms(function() { exportHistoryToExcel(k); }); });
   });
   el.querySelectorAll('button[data-xlmail]').forEach(function(btn) {
     btn.addEventListener('click', function() { mailHistoryXls(this.getAttribute('data-xlmail'), this); });
@@ -27748,11 +27756,56 @@ function _agingApi(action, params) {
   return fetch(SHEETS_URL + '?action=' + action + qs + _credQS()).then(function (r) { return r.json(); });
 }
 
+// ══ חשבונית נמוכה מההזמנה — לקוחות גוביינה / תשלום במעמד הזמנה (31/12/26) ══
+// _shortSlot(num) מחזיר מקום להתראה בכל מסך; '*' = כל הפערים. הנתונים נטענים פעם אחת ומתרעננים אחרי 10 דקות.
+window._short = null; window._shortAt = 0; window._shortBusy = null; window._payTerms = null;
+function _shortLoad() {
+  if (!_agingIsStaff() || (window._short && Date.now() - window._shortAt < 600000)) return Promise.resolve();
+  if (window._shortBusy) return window._shortBusy;
+  var who = _credQS(), job;
+  job = window._shortBusy = _agingApi('getShortages', {}).then(function (d) {
+    if (who !== _credQS()) return;   // התחלף משתמש בזמן הטעינה
+    if (d && d.ok) { window._short = d.list || []; window._payTerms = d.terms || {}; window._shortAt = Date.now(); _shortFill(); }
+  }).catch(function () {}).then(function () { if (window._shortBusy === job) window._shortBusy = null; });
+  return job;
+}
+// תנאי התשלום מכרטיס הגיול — שורה אדומה באקסל ההזמנה, כדי שיונה תראה אותם בהקלדה לסאפ (סוכן/מנהל בלבד)
+function _payTermOf(num) { return _agingIsStaff() ? String((window._payTerms || {})[String(num || '').trim().replace(/^0+(?=\d)/, '')] || '') : ''; }
+function _withTerms(fn) {   // מוודא שהתנאים נטענו לפני בניית הקובץ; עד 6 שניות המתנה
+  if (!_agingIsStaff() || window._payTerms) return fn();
+  var ran = false, go = function () {
+    if (ran) return; ran = true;
+    if (!window._payTerms && !confirm('תנאי התשלום לא נטענו, ולכן לא יופיעו באקסל. להמשיך בלעדיהם?')) return;
+    fn();
+  };
+  _shortLoad().then(go); setTimeout(go, 6000);
+}
+function _shortHtml(num) {
+  var n = String(num || '').replace(/^0+(?=\d)/, ''), all = num === '*';
+  return (window._short || []).filter(function (g) { return all || g.num === n; }).map(function (g) {
+    var act = g.kind === 'cod' ? '📦 גוביינה: לפנות ליונה שתעדכן את אוריין לגבות לפי החשבונית'
+      : '💳 ' + (g.kind === 'card' ? 'אשראי' : 'העברה') + ' במעמד הזמנה: אם שולם מראש, הפער לזכות הלקוח';
+    return '<div class="short-box"><b>⚠️ החשבונית נמוכה מההזמנה' + (all ? ' — ' + _agingEsc(g.name) : '') + '</b><br>הזמנה ' + _agingEsc(g.orderDate) + ': <bdi>' + _agingMoney(g.orderSum) + ' ₪</bdi> · חשבונית ' +
+      g.invoices.map(function (i) { return _agingEsc(i.no); }).join(', ') + ': <bdi>' + _agingMoney(g.invSum) + ' ₪</bdi> · <b>פער <bdi>' + _agingMoney(g.gap) + ' ₪</bdi></b><br>' + act +
+      ' <button type="button" data-id="' + _agingEsc(g.id) + '" onclick="event.stopPropagation();_shortDone(this)">✓ טופל</button></div>';
+  }).join('');
+}
+function _shortSlot(num) { setTimeout(_shortLoad, 0); return '<div class="short-slot" data-short="' + _agingEsc(String(num || '')) + '">' + _shortHtml(num) + '</div>'; }
+function _shortFill() { [].forEach.call(document.querySelectorAll('.short-slot'), function (el) { el.innerHTML = _shortHtml(el.getAttribute('data-short')); }); }
+function _shortDone(btn) {
+  if (!confirm('לסמן שהפער טופל? ההתראה תוסר מכל המסכים.')) return;
+  btn.disabled = true;
+  _agingApi('shortageDone', {id: btn.getAttribute('data-id')}).then(function (d) {
+    if (d && d.ok) { window._short = d.list || []; _shortFill(); } else { btn.disabled = false; alert('הסימון לא נשמר'); }
+  }).catch(function () { btn.disabled = false; alert('שגיאת תקשורת — לא נשמר'); });
+}
+
 function _agingSyncBtn() {
   var b = document.getElementById('agingHomeBtn');
   if (b) b.style.display = _agingIsStaff() ? '' : 'none';
   var rb = document.getElementById('retHomeBtn');   // דף ההחזרות — כפתור למחשב בלבד (בטלפון: החלקה ימינה)
   if (rb) rb.style.display = _agingIsStaff() ? '' : 'none';
+  if (_agingIsStaff()) setTimeout(_shortLoad, 1500);
 }
 
 function _agingCloseCard() {
@@ -27783,7 +27836,7 @@ function openAgingCard(num, name) {
 function _agingRenderPicker() {
   var body = document.getElementById('agingBody'); if (!body) return;
   document.getElementById('agingFoot').innerHTML = '';
-  body.innerHTML = '<div style="padding:14px 16px">' +
+  body.innerHTML = '<div style="padding:14px 16px">' + _shortSlot('*') +
     '<button onclick="_agingOpenCollected()" style="width:100%;margin-bottom:10px;padding:10px;border-radius:12px;border:1px solid #2ec58a;background:#123323;color:#b9f3d6;font-weight:800;font-size:.9rem;cursor:pointer">💵 גבייה בפועל — החודש</button>' +
     '<input id="agingSearch" placeholder="חפש לקוח לפי שם או מספר..." autocomplete="off" oninput="_agingFilterPicker()" ' +
     'style="width:100%;box-sizing:border-box;padding:11px 14px;border-radius:12px;border:1px solid #3d4b78;background:#0d1224;color:#fff;font-size:.92rem;outline:none">' +
@@ -27879,6 +27932,7 @@ function _agingRender() {
   if (_agingIsEstimated(a)) h += '<div style="margin:10px 16px 0;padding:8px 12px;border-radius:10px;background:#3a2a0c;border:1px solid #b8861b;color:#ffd27a;font-size:.78rem;line-height:1.45">' +
     '⚠️ <b>חישוב משוער</b> — היתרה מדויקת, אבל רשימת המסמכים חושבה בקירוב (FIFO) ועלולה להיות שונה ממערכת הגבייה. יש להשוות לפני שליחה ללקוח.</div>';
   else if (a.meta && /^aging_match_/.test(a.meta.sourceFile || '')) h += '<div style="margin:8px 16px 0;font-size:.72rem;color:#7f8bb0">ℹ️ רשימת המסמכים שוחזרה מהתאמת התקבולים בהנה״ח (אומתה מול פוקט)</div>';
+  h += '<div style="padding:0 16px">' + _shortSlot(a.num) + '</div>';
   // לקוח + איש קשר
   h += '<div style="padding:12px 16px 8px">' +
     '<div style="font-size:1.05rem;font-weight:800">' + _agingEsc(a.name) + ' <span style="color:#8792b3;font-weight:600;font-size:.85rem">' + _agingEsc(a.num) + '</span></div>' +
@@ -28062,7 +28116,7 @@ function _agingSaveContact() {
   var params = {cust: _aging.num, contact: g('agC_contact'), phone: g('agC_phone'), email: g('agC_email'), address: (_aging.contact || {}).address || '',
                 creditDays: g('agC_credit').replace(/\D/g, ''), payMethod: g('agC_pay'), graceDays: g('agC_grace').replace(/\D/g, ''), noVat: g('agC_novat')};
   _agingApi('saveAgingContact', params).then(function (d) {
-    if (d && d.ok) { _aging.contact = d.contact || params; _agingSetGrace(_aging.rows, _aging.contact.graceDays, _aging.cutoffDay); _agingRender(); }
+    if (d && d.ok) { _aging.contact = d.contact || params; if (window._payTerms) window._payTerms[_aging.num] = _aging.contact.payMethod || ''; window._shortAt = 0; _agingSetGrace(_aging.rows, _aging.contact.graceDays, _aging.cutoffDay); _agingRender(); }
     else alert('השמירה נכשלה' + (d && d.error ? ': ' + d.error : ''));
   }).catch(function () { alert('שגיאת תקשורת — לא נשמר'); });
 }
