@@ -3409,7 +3409,7 @@ function doLogin() {
 function _resetSessionState() {
   try {
     if (typeof _retReset === 'function') _retReset();   // דף החזרות — נתוני הסוכן הקודם
-    orders = {}; orderPrices = {}; itemNotes = {}; bonusOrders = {}; _kfReset();
+    orders = {}; window._draftId = null; orderPrices = {}; itemNotes = {}; bonusOrders = {}; _kfReset();
     shippingLineAdded = false; shippingProduct = null;
     if (typeof _clearFreeItems === 'function') _clearFreeItems(); if (typeof _clearPctBonus === 'function') _clearPctBonus();
     // עוזר החיפוש: לסגור ולנקות שאלה/תוצאות של המשתמש הקודם
@@ -3421,7 +3421,7 @@ function _resetSessionState() {
     window._itemMeta = {};
     window._cachedDraftList = [];
     window._draftDeletedSig = null;
-    window._myCloudDraft = null;
+    window._myCloudDraft = null; window._myCloudDrafts = [];
     window._reorderMap = null;
     window._reorderHistory = {};
     window._priceOverride = {}; window._quoteBonus = {};
@@ -4230,7 +4230,7 @@ function loadInventoryFromSheet() {
           if (!useCloud) return;
 
           // טען draft מהענן
-          orders = {}; orderPrices = {}; _kfSet((cloudDraft.fields || {}).kfGift);
+          orders = {}; window._draftId = cloudDraft.draftId || null; orderPrices = {}; _kfSet((cloudDraft.fields || {}).kfGift);
           try { _seedItemMeta(cloudDraft.items, cloudDraft); } catch(e) {}
           (cloudDraft.items || []).forEach(function(it) {
             if (it.barcode && it.qty) {
@@ -4255,6 +4255,7 @@ function loadInventoryFromSheet() {
 
           // שמור מקומית גם
           var localVersion = {
+            draftId: _curDraftId(),
             orders: JSON.parse(JSON.stringify(orders)),
             orderPrices: {},
             customerName: cloudDraft.customerName||'',
@@ -11732,7 +11733,7 @@ function _resetCartAfterSend() {
   delete orders['__shipping__'];
   var shippingIdx = PRODUCTS.findIndex(function(p){return p.barcode === '__shipping__';});
   if (shippingIdx > -1) PRODUCTS.splice(shippingIdx, 1);
-  orders = {}; orderPrices = {}; itemNotes = {}; bonusOrders = {}; _kfReset();
+  orders = {}; window._draftId = null; orderPrices = {}; itemNotes = {}; bonusOrders = {}; _kfReset();
   if (typeof _clearFreeItems === 'function') _clearFreeItems(); if (typeof _clearPctBonus === 'function') _clearPctBonus();
   window._itemMeta = {};
   shippingProduct = null;
@@ -11800,7 +11801,7 @@ function saveQuote(orderNum) {
     if (window._draftAutoSaveTimer) { clearTimeout(window._draftAutoSaveTimer); window._draftAutoSaveTimer = null; }
     localStorage.removeItem('bc_order_draft');
     if (_authU.user && (_customer.trim() || _custNum.trim())) {
-      try{ fetch(SHEETS_URL,{method:'POST',mode:'no-cors',body:JSON.stringify(_credBody({action:'clearDraftsForCustomer',customerName:_customer.trim(),customerNumber:_custNum.trim()}))}).catch(function(){}); }catch(e4){}
+      _clearCloudDraft(_customer.trim(), _custNum.trim());
     }
   } catch(e){}
 }
@@ -12381,7 +12382,7 @@ function exitApp() {
     window._duplicatedBarcodes = {};
     if (window._draftAutoSaveTimer) { clearTimeout(window._draftAutoSaveTimer); window._draftAutoSaveTimer = null; }
     goHome();
-    orders = {}; _kfReset();
+    orders = {}; window._draftId = null; _kfReset();
     updateBar();
     checkReorderBtn();
   }
@@ -14040,16 +14041,9 @@ function _saveHistory(extraOrderNum) {
     _autoMailOrderXls(_entry, _orderNum);   // לקוחות עם ניתוב מייל (סאונד צ'ק → וילי + אושרית)
     checkReorderBtn();
     localStorage.removeItem('bc_order_draft');
-    // ההזמנה נשלחה — מנקים את הטיוטה של הלקוח הזה בשני הצדדים (הסוכן והלקוח),
-    // אחרת אחד מהם ימשיך לראות טיוטה להזמנה שכבר יצאה.
-    if (_auth.user) {
-      try {
-        fetch(SHEETS_URL, {
-          method: 'POST', mode: 'no-cors',
-          body: JSON.stringify(_credBody({action:'clearDraftsForCustomer', customerName:_customer.trim(), customerNumber:_custNum.trim()}))
-        }).catch(function(){});
-      } catch(_e) {}
-    }
+    // ההזמנה נשלחה — מנקים את הטיוטה שלה בשני הצדדים (הסוכן והלקוח), אחרת אחד מהם ימשיך
+    // לראות טיוטה להזמנה שכבר יצאה. טיוטות אחרות של אותו לקוח נשארות (31/12/26).
+    if (_auth.user) _clearCloudDraft(_customer.trim(), _custNum.trim(), _entry.items);
     // שמור היסטוריה ב-Sheets — POST עם no-cors
     try {
       var _payload = JSON.stringify(_credBody({
@@ -14135,7 +14129,7 @@ function deductStock() {
   delete orders['__shipping__'];
   const shippingIdx = PRODUCTS.findIndex(p => p.barcode === '__shipping__');
   if (shippingIdx > -1) PRODUCTS.splice(shippingIdx, 1);
-  orders = {}; orderPrices = {}; itemNotes = {}; bonusOrders = {}; _kfReset();
+  orders = {}; window._draftId = null; orderPrices = {}; itemNotes = {}; bonusOrders = {}; _kfReset();
   if (typeof _clearFreeItems === 'function') _clearFreeItems(); if (typeof _clearPctBonus === 'function') _clearPctBonus();
   window._itemMeta = {};
   shippingProduct = null;
@@ -14441,7 +14435,7 @@ function _toggleQuoteMode() {
     try {
       var _n = ((document.getElementById('customerName')||{}).value||'').trim(), _c = _custNumVal().trim();
       var _a = JSON.parse(sessionStorage.getItem('bc_auth')||'{}');
-      if (_a.user && (_n || _c)) fetch(SHEETS_URL,{method:'POST',mode:'no-cors',body:JSON.stringify(_credBody({action:'clearDraftsForCustomer',customerName:_n,customerNumber:_c}))}).catch(function(){});
+      if (_a.user && (_n || _c)) _clearCloudDraft(_n, _c);
     } catch(e) {}
   }
   updateDraftBtn();
@@ -14454,9 +14448,25 @@ function _cartDraftSig() {
   } catch(e) { return ''; }
 }
 
+// מזהה הטיוטה של העגלה הפתוחה (31/12/26). ללקוח יכולות להיות כמה טיוטות: השמירה והניקוי
+// נוגעים רק בטיוטה עם המזהה הזה, ולכן הזמנה חדשה לא דורסת טיוטה קיימת ולא מוחקת אותה בשליחה.
+// מתאפס בכל התחלה של עגלה חדשה, ונטען יחד עם טיוטה שממשיכים.
+function _curDraftId() {
+  if (!window._draftId) window._draftId = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  return window._draftId;
+}
+// ניקוי הטיוטה של העגלה הזו מהענן. sent = שורות ההזמנה שנשלחה (מנקה גם עותק ישן של אותה הזמנה)
+function _clearCloudDraft(name, num, sent) {
+  try {
+    fetch(SHEETS_URL, {method:'POST', mode:'no-cors', body: JSON.stringify(_credBody({action:'clearDraftsForCustomer', customerName:name, customerNumber:num, draftId:_curDraftId(),
+      sent:(sent || []).map(function(it){ return {barcode:it.barcode, qty:it.qty}; })}))}).catch(function(){});
+  } catch(e) {}
+}
+
 function saveOrderDraft() {
   window._draftDeletedSig = null;
   var draft = {
+    draftId: _curDraftId(),
     orders: JSON.parse(JSON.stringify(orders)),
     orderPrices: JSON.parse(JSON.stringify(orderPrices)),
     customerName: (document.getElementById('customerName')||{}).value||'',
@@ -14483,6 +14493,7 @@ function saveOrderDraft() {
           mode: 'no-cors',
           body: JSON.stringify(_credBody({
             action: 'saveDraft',
+            draftId: draft.draftId,
             user: _auth.user,
             role: _auth.role || 'customer',
             customerName: draft.customerName,
@@ -14529,6 +14540,7 @@ function _saveCurrentDraftSilent() {
     if (_isQuoteMode()) return; // הצעת מחיר — לא לענן
     var hasItems = Object.keys(orders).filter(function(k){return k!=='__shipping__';}).length > 0;
     if (!hasItems) return; // אין פריטים — לא שומר
+    if (window._draftDeletedSig && window._draftDeletedSig === _cartDraftSig()) return; // הטיוטה הזו נמחקה ידנית
     
     var _auth = JSON.parse(sessionStorage.getItem('bc_auth')||'{}');
     if (!_auth.user) return;
@@ -14536,13 +14548,14 @@ function _saveCurrentDraftSilent() {
     var itemsArr = Object.keys(orders).filter(function(k){return k!=='__shipping__';}).map(function(bc){
       var p = ALL_PRODUCTS.find(function(x){return x.barcode===bc;}) || {};
       var _s2 = _itemStamp(bc, p.dealer_price||0);
-      return {barcode:bc, name:p.name||bc, qty:orders[bc], price:p.dealer_price||0, by:_s2.by, pxby:_s2.pxby, ovp:(window._priceOverride && window._priceOverride[bc] != null ? window._priceOverride[bc] : null)};
+      return {barcode:bc, name:p.name||bc, qty:orders[bc], price:p.dealer_price||0, by:_s2.by, pxby:_s2.pxby, ovp:(window._priceOverride && window._priceOverride[bc] != null ? window._priceOverride[bc] : null), free:!!p.__free, pb:(typeof _pbLineInfo==='function'?_pbLineInfo(p):null), note:(itemNotes[bc]||'')};
     });
     
     fetch(SHEETS_URL, {
       method: 'POST', mode: 'no-cors',
       body: JSON.stringify(_credBody({
         action: 'saveDraft',
+        draftId: _curDraftId(),
         user: _auth.user,
         role: _auth.role || 'customer',
         customerName: customerName.trim(),
@@ -14628,14 +14641,18 @@ function _fetchAgentDraftsList() {
 }
 
 // טוען טיוטה ספציפית לפי שם לקוח
-function _fetchSpecificDraft(customerName) {
+function _fetchSpecificDraft(customerName, draftId) {
   return new Promise(function(resolve) {
     try {
       var _auth = JSON.parse(sessionStorage.getItem('bc_auth')||'{}');
       if (!_auth.user) { resolve(null); return; }
       fetch(SHEETS_URL + '?action=getDraft' + _passQS() + '&user=' + encodeURIComponent(_auth.user) + '&role=' + encodeURIComponent(_auth.role||'customer') + '&customerName=' + encodeURIComponent(customerName||''))
         .then(function(r){ return r.json(); })
-        .then(function(d) { resolve(d.ok ? d.draft : null); })
+        .then(function(d) {
+          var hit = null;
+          if (d.ok && draftId) (d.list || []).forEach(function(x){ if (!hit && x.draftId === draftId) hit = x; });
+          resolve(d.ok ? (draftId ? hit : d.draft) : null);
+        })
         .catch(function(){ resolve(null); });
     } catch(e) { resolve(null); }
   });
@@ -14647,7 +14664,7 @@ function _loadDraftIntoCart(draft) {
   window._activeQuote = null;   // עגלה אחרת — כבר לא ההצעה שנפתחה
   // שומר את הייחוס של השורות שכבר קיימות, כדי שלא ייזקפו למי שטוען עכשיו
   try { _seedItemMeta(draft.items, draft); } catch(e) {}
-  orders = {}; orderPrices = {}; _kfSet((draft.fields || {}).kfGift);
+  orders = {}; window._draftId = draft.draftId || null; orderPrices = {}; _kfSet((draft.fields || {}).kfGift);
   draft.items.forEach(function(it) {
     if (!it.barcode || it.barcode === '__shipping__') return;
     if (typeof _ensureFreeFromLine === 'function') _ensureFreeFromLine(it);
@@ -14676,7 +14693,7 @@ function restoreDraft() {
     var draft = JSON.parse(localStorage.getItem('bc_order_draft') || 'null');
     if (!draft) { alert('אין טיוטה שמורה.'); return; }
     if (draft.freeItems && typeof _restoreFreeItems === 'function') _restoreFreeItems(draft.freeItems);
-    orders = {};
+    orders = {}; window._draftId = draft.draftId || null;
     orderPrices = {};
     Object.assign(orders, draft.orders); _kfSet(draft.kfGift);
     Object.assign(orderPrices, draft.orderPrices);
@@ -15518,7 +15535,7 @@ function duplicateHistoryItem(key) {
     }
 
     // נקה עגלה נוכחית
-    orders = {}; orderPrices = {}; _kfReset();
+    orders = {}; window._draftId = null; orderPrices = {}; _kfReset();
 
     // טען פריטים
     (h.items || []).forEach(function(it) {
@@ -15701,6 +15718,8 @@ function cancelEditOrder() {
   _editAdjustLocalStock(e.items, -1);
   window._editingOrder = null;
   _editBanner(false);
+  _clearCloudDraft(e.customerName, e.customerNumber);   // העגלה של העריכה נשמרה אוטומטית כטיוטה
+  localStorage.removeItem('bc_order_draft');
   try { _resetCartAfterSend(); } catch(err) {}
 }
 // בשליחה: שורות הקיזוז הופכות להפרש מול ההזמנה המקורית
@@ -15918,7 +15937,7 @@ function duplicateHistoryByKey(key) {
     }
 
     // נקה עגלה נוכחית
-    orders = {}; orderPrices = {}; _kfReset();
+    orders = {}; window._draftId = null; orderPrices = {}; _kfReset();
     window._duplicatedBarcodes = {};
 
     // טען פריטים
@@ -16013,7 +16032,7 @@ function resumeSavedOrder() {
     if (!draft) { alert('אין הזמנה שמורה.'); return; }
     var count = Object.keys(draft.orders || {}).filter(function(k){ return k !== '__shipping__'; }).length;
     if (!confirm('לטעון הזמנה שמורה עם ' + count + ' פריטים?')) return;
-    orders = {}; orderPrices = {};
+    orders = {}; orderPrices = {}; window._draftId = draft.draftId || null;
     Object.assign(orders, draft.orders); _kfSet(draft.kfGift);
     Object.assign(orderPrices, draft.orderPrices);
     refreshOrderPrices(); // מחשב מחיר עדכני — מונע מחיר ישן מהdraft
@@ -16997,21 +17016,19 @@ function _loadDraftsTab() {
         list.sort(function(a,b){ return _parseILDate(b.updatedAt) - _parseILDate(a.updatedAt); });
         _renderDraftListAgent(el, list);
       } else {
-        // לקוח רגיל — תצוגת טיוטה אחת (כמו קודם)
-        if (!d.draft || !d.draft.items || !d.draft.items.length) {
-          _renderDraftTab(el, null, true);
-          return;
-        }
-        // הטיוטה העדכנית ביותר שהשרת החזיר — שלו, או זו שהסוכן ערך עבורו.
+        // לקוח — כל הטיוטות שלו, וגם אלה שהסוכן ערך עבורו, מהחדשה לישנה (31/12/26).
         // שכבת הגנה שנייה: לקוח לעולם לא מקבל טיוטה שנושאת מספר לקוח אחר.
-        var draft = d.draft;
-        // נשמר לתצוגה המקדימה — הוא זה שנושא את סימוני מי הזין כל שורה
-        window._myCloudDraft = draft;
-        if (!_draftBelongsToMe(draft, _auth)) {
-          _renderDraftTab(el, null, true);
-          return;
-        }
-        _renderDraftTab(el, draft, true);
+        var mine = (d.list || (d.draft ? [d.draft] : [])).filter(function(x){
+          return x && x.items && x.items.length && _draftBelongsToMe(x, _auth);
+        });
+        window._myCloudDrafts = mine;
+        window._myCloudDraft = mine[0] || null;   // נושא את סימוני מי הזין כל שורה
+        if (!mine.length) { _renderDraftTab(el, null, true); return; }
+        el.innerHTML = '';
+        mine.forEach(function(x, i){
+          var box = document.createElement('div'); el.appendChild(box);
+          _renderDraftTab(box, x, true, i);
+        });
       }
     })
     .catch(function() {
@@ -17028,15 +17045,7 @@ function _renderDraftListAgent(el, list) {
     updateDraftBtn();
     return;
   }
-  // טיוטה אחת ללקוח: הרשימה ממוינת מהחדש לישן, אז העותק הראשון של כל לקוח הוא העדכני
-  // (עותק ישן של הסוכן שנשאר אחרי ששמירה עברה לשורה של הלקוח — מוסתר, לא מוצג פעמיים)
-  var _seenCust = {};
-  list = list.filter(function(dr) {
-    var k = String(dr.customerNumber || '').trim() || ('n:' + String(dr.customerName || '').trim());
-    if (k === 'n:' || !_seenCust[k]) { _seenCust[k] = true; return true; }
-    return false;
-  });
-  _cachedDraftList = list;
+  // ללקוח יכולות להיות כמה טיוטות — כל אחת מוצגת בכרטיס משלה, לפי המזהה שלה (31/12/26)
   var html = '<div style="color:#888;font-size:.74rem;text-align:center;margin-bottom:10px">'+list.length+' טיוטות שמורות</div>';
   list.forEach(function(draft) {
     var customerName   = draft.customerName || '(ללא שם)';
@@ -17045,7 +17054,8 @@ function _renderDraftListAgent(el, list) {
     var items = draft.items || [];
     var itemCount = items.length;
     var totalUnits = items.reduce(function(s,it){return s+(it.qty||0);},0);
-    var bcEsc = encodeURIComponent(customerName).replace(/'/g,"\\'");
+    // שם הלקוח + מזהה הטיוטה, מקודדים לתוך onclick
+    var bcEsc = [customerName, draft.draftId || ''].map(function(x){ return encodeURIComponent(x).replace(/'/g, '%27'); }).join("','");
     var _viewOnly = _mgrViewOnly(draft.agent, draft.ownerUser);
     // "הלקוח פתח" רק כשהלקוח באמת הזין שורה. השורה בגיליון יכולה להיות של הלקוח גם
     // כשכל הפריטים של הסוכן (שמירת סוכן נכנסת לשורה הקיימת של הלקוח) — אז קובע ה-by של הפריטים.
@@ -17086,20 +17096,21 @@ function escapeHtml(s) {
 }
 
 // שחזור טיוטה ספציפית של לקוח
-function _resumeSpecificDraft(customerNameEnc) {
+function _resumeSpecificDraft(customerNameEnc, idEnc) {
   var customerName = decodeURIComponent(customerNameEnc);
+  var draftId = decodeURIComponent(idEnc || '');
   var hasItems = Object.keys(orders).filter(function(k){return k!=='__shipping__';}).length > 0;
   var currentName = ((document.getElementById('customerName')||{}).value||'').trim();
   
   // אם יש הזמנה פעילה אחרת — אזהרה ושמירה אוטומטית של הקיימת
-  if (hasItems && currentName && currentName !== customerName) {
-    if (!confirm('יש הזמנה פעילה ללקוח "' + currentName + '". האם לשמור אותה כטיוטה ולעבור ל-"' + customerName + '"?')) return;
+  if (hasItems && currentName && (currentName !== customerName || (draftId && draftId !== window._draftId))) {
+    if (!confirm('יש הזמנה פעילה ללקוח "' + currentName + '". האם לשמור אותה כטיוטה ולעבור לטיוטה של "' + customerName + '"?')) return;
     _saveCurrentDraftSilent(); // שמור את הקיימת תחת השם הקיים
   } else if (hasItems) {
     if (!confirm('האם לטעון את הטיוטה של "' + customerName + '"? ההזמנה הנוכחית תוחלף.')) return;
   }
   
-  _fetchSpecificDraft(customerName).then(function(draft) {
+  _fetchSpecificDraft(customerName, draftId).then(function(draft) {
     if (!draft) { alert('טיוטה לא נמצאה'); return; }
     _loadDraftIntoCart(draft);
     // סגור את הדיאלוג
@@ -17422,13 +17433,14 @@ function _quoteBecameOrder(name, num){
 }
 
 // צפייה בטיוטה — תצוגה מקדימה של הפריטים
-function _viewDraftPreview(customerNameEnc) {
+function _viewDraftPreview(customerNameEnc, idEnc) {
   var customerName = decodeURIComponent(customerNameEnc);
+  var draftId = decodeURIComponent(idEnc || '');
   
   // First try cached data (already loaded)
   var draft = null;
   for (var _ci = 0; _ci < _cachedDraftList.length; _ci++) {
-    if ((_cachedDraftList[_ci].customerName||'') === customerName) {
+    if (draftId ? _cachedDraftList[_ci].draftId === draftId : (_cachedDraftList[_ci].customerName||'') === customerName) {
       draft = _cachedDraftList[_ci];
       break;
     }
@@ -17438,7 +17450,7 @@ function _viewDraftPreview(customerNameEnc) {
     _showDraftPreviewModal(draft, customerName);
   } else {
     // Fallback to fetch
-    _fetchSpecificDraft(customerName).then(function(d) {
+    _fetchSpecificDraft(customerName, draftId).then(function(d) {
       if (d && d.items && d.items.length) {
         _showDraftPreviewModal(d, customerName);
       } else {
@@ -17582,16 +17594,17 @@ function _showDraftPreviewModal(draft, customerName, opts) {
 }
 
 // מחיקת טיוטה ספציפית
-function _deleteSpecificDraft(customerNameEnc) {
+function _deleteSpecificDraft(customerNameEnc, idEnc) {
   var customerName = decodeURIComponent(customerNameEnc);
+  var draftId = decodeURIComponent(idEnc || '');
   if (!confirm('למחוק את הטיוטה של "' + customerName + '"?')) return;
-  var _dr = (_cachedDraftList || []).find(function(d){ return (d.customerName || '(ללא שם)') === customerName; }) || {};
+  var _dr = (_cachedDraftList || []).find(function(d){ return draftId ? d.draftId === draftId : (d.customerName || '(ללא שם)') === customerName; }) || {};
   var customerNumber = String(_dr.customerNumber || '').trim();
   // הטיוטה של העגלה הפתוחה: השמירה האוטומטית (כל 30 שניות) הייתה מחזירה אותה לענן
   // מיד אחרי המחיקה — "מחקתי והיא חזרה" (06/11/26). העגלה עצמה נשארת; היא תישמר שוב רק אם תשתנה.
   var currentName = ((document.getElementById('customerName')||{}).value||'').trim();
   var currentNum  = _custNumVal();
-  if (currentName === customerName || (customerNumber && currentNum === customerNumber)) {
+  if (draftId ? draftId === window._draftId : (currentName === customerName || (customerNumber && currentNum === customerNumber))) {
     localStorage.removeItem('bc_order_draft');
     if (window._draftAutoSaveTimer) { clearTimeout(window._draftAutoSaveTimer); window._draftAutoSaveTimer = null; }
     window._draftDeletedSig = _cartDraftSig();
@@ -17603,7 +17616,7 @@ function _deleteSpecificDraft(customerNameEnc) {
       // GET ולא POST no-cors — כדי לקרוא את התשובה ולדעת אם משהו באמת נמחק
       fetch(SHEETS_URL + '?action=deleteDraft' + _credQS() +
             '&customerName=' + encodeURIComponent(customerName) +
-            '&customerNumber=' + encodeURIComponent(customerNumber))
+            '&customerNumber=' + encodeURIComponent(customerNumber) + '&draftId=' + encodeURIComponent(draftId))
         .then(function(r){ return r.json(); })
         .then(function(res){
           if (!res || !res.ok) alert('המחיקה נכשלה' + (res && res.error ? ': ' + res.error : ''));
@@ -17631,7 +17644,10 @@ function _draftBelongsToMe(draft, auth) {
   } catch(e) { return false; }
 }
 
-function _renderDraftTab(el, draft, fromCloud) {
+function _renderDraftTab(el, draft, fromCloud, idx) {
+  var _ix = idx == null ? '' : idx;
+  // טיוטה שהסוכן שמר עבור הלקוח — השרת לא מוחק אותה בשם הלקוח, אז אין לה 🗑
+  var _canDel = !(fromCloud && draft && draft.user && String(draft.user).trim().toLowerCase() !== _quoteMe());
   if (!draft) {
     // מחק גם מ-localStorage אם Sheets אמר אין
     if (fromCloud) localStorage.removeItem('bc_order_draft');
@@ -17662,21 +17678,22 @@ function _renderDraftTab(el, draft, fromCloud) {
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'+
     '<span style="color:#a87fff;font-size:.85rem;font-weight:700">💾 טיוטה שמורה' + (fromCloud ? ' ☁️' : '') + '</span>'+
     '<div style="display:flex;gap:8px">'+
-    '<button onclick="_viewMyDraftPreview()" style="background:none;border:none;color:#64b5f6;cursor:pointer;font-size:1rem" title="צפה בטיוטה">👁</button>'+
-    '<button onclick="_deleteDraftFromHistory()" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-size:1rem" title="מחק טיוטה">🗑</button>'+
+    '<button onclick="_viewMyDraftPreview('+_ix+')" style="background:none;border:none;color:#64b5f6;cursor:pointer;font-size:1rem" title="צפה בטיוטה">👁</button>'+
+    (!_canDel ? '' : '<button onclick="_deleteDraftFromHistory('+_ix+')" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-size:1rem" title="מחק טיוטה">🗑</button>')+
     '</div>'+
     '</div>'+
     (customerName ? '<div style="color:#ccc;font-size:.8rem;margin-bottom:4px">👤 '+customerName+(customerNumber?' | '+customerNumber:'')+'</div>' : '')+
     (agentName   ? '<div style="color:#a87fff;font-size:.75rem;margin-bottom:6px">🤝 '+agentName+'</div>' : '')+
     (updatedAt   ? '<div style="color:#666;font-size:.72rem;margin-bottom:6px">עודכן: '+updatedAt+'</div>' : '')+
     '<div style="color:#888;font-size:.75rem;margin-bottom:10px">'+itemCount+' פריטים | '+totalUnits+' יחידות</div>'+
-    '<button onclick="_resumeDraftFromHistory()" style="width:100%;padding:9px;border-radius:9px;background:linear-gradient(135deg,#a87fff,#7c4fff);border:none;color:#fff;font-size:.88rem;font-weight:700;cursor:pointer">↩ המשך הזמנה זו</button>'+
+    '<button onclick="_resumeDraftFromHistory('+_ix+')" style="width:100%;padding:9px;border-radius:9px;background:linear-gradient(135deg,#a87fff,#7c4fff);border:none;color:#fff;font-size:.88rem;font-weight:700;cursor:pointer">↩ המשך הזמנה זו</button>'+
     '</div>';
 }
 
 // צפייה בטיוטה שלי (לקוח רגיל)
-function _viewMyDraftPreview() {
+function _viewMyDraftPreview(idx) {
   try {
+    if (idx != null && window._myCloudDrafts && window._myCloudDrafts[idx]) window._myCloudDraft = window._myCloudDrafts[idx];
     var _auth = JSON.parse(sessionStorage.getItem('bc_auth')||'{}');
     var customerName = _auth.name || _auth.user || '';
     
@@ -17722,20 +17739,32 @@ function _viewMyDraftPreview() {
   } catch(e) { alert('שגיאה: ' + e.message); }
 }
 
-function _deleteDraftFromHistory() {
+function _deleteDraftFromHistory(idx) {
   if (!confirm('למחוק את הטיוטה?')) return;
-  localStorage.removeItem('bc_order_draft');
-  if (window._draftAutoSaveTimer) { clearTimeout(window._draftAutoSaveTimer); window._draftAutoSaveTimer = null; }
-  window._draftDeletedSig = _cartDraftSig();
+  var _id = ((window._myCloudDrafts || [])[idx] || {}).draftId || '';
+  var _loc = null; try { _loc = JSON.parse(localStorage.getItem('bc_order_draft') || 'null'); } catch(e) {}
+  if (!_id || (_loc && (!_loc.draftId || _loc.draftId === _id))) localStorage.removeItem('bc_order_draft');
+  // העגלה הפתוחה היא הטיוטה הזו — שהשמירה האוטומטית לא תחזיר אותה
+  if (!_id || _id === window._draftId) {
+    if (window._draftAutoSaveTimer) { clearTimeout(window._draftAutoSaveTimer); window._draftAutoSaveTimer = null; }
+    window._draftDeletedSig = _cartDraftSig();
+  }
   try {
     var _auth = JSON.parse(sessionStorage.getItem('bc_auth')||'{}');
-    if (_auth.user) fetch(SHEETS_URL, {method:'POST',mode:'no-cors',body:JSON.stringify(_credBody({action:'deleteDraft',user:_auth.user}))}).catch(function(){});
+    if (_auth.user) fetch(SHEETS_URL, {method:'POST',mode:'no-cors',body:JSON.stringify(_credBody({action:'deleteDraft',user:_auth.user,draftId:_id}))}).catch(function(){}).then(_loadDraftsTab);
   } catch(_e) {}
-  _loadDraftsTab();
   updateDraftBtn();
 }
 
-function _resumeDraftFromHistory() {
+function _resumeDraftFromHistory(idx) {
+  // הטיוטה שנבחרה מהענן, ולא העותק שבמכשיר — שיכול להיות של הזמנה אחרת (31/12/26)
+  var _cd = (window._myCloudDrafts || [])[idx];
+  if (_cd) {
+    var _busy = Object.keys(orders).filter(function(k){return k!=='__shipping__';}).length > 0;
+    var _other = _busy && _cd.draftId && _cd.draftId !== window._draftId;
+    if (_busy && !confirm(_other ? 'יש הזמנה פתוחה אחרת. לשמור אותה כטיוטה ולעבור לטיוטה הזו?' : 'לטעון את הטיוטה? ההזמנה הנוכחית תוחלף.')) return;
+    if (_other) _saveCurrentDraftSilent();
+  }
   var panel = document.getElementById('orderHistoryPanel');
   if (panel) {
     panel.style.display = 'none';
@@ -17745,7 +17774,7 @@ function _resumeDraftFromHistory() {
     document.body.style.width = '';
     window.scrollTo(0, window._scrollY || 0);
   }
-  restoreDraft();
+  if (_cd) _loadDraftIntoCart(_cd); else restoreDraft();
 }
 
 function _renderOrderHistory(hist) {
@@ -23631,6 +23660,7 @@ function lbKeyHandler(e) {
       // שמור בשקט — ללא אנימציה של הכפתור
       try {
         var draft = {
+          draftId: _curDraftId(),
           orders: JSON.parse(JSON.stringify(orders)),
           orderPrices: JSON.parse(JSON.stringify(orderPrices || {})),
           customerName:   (document.getElementById('customerName')  ||{}).value||'',
