@@ -27868,11 +27868,50 @@ function _agingRenderPicker() {
     '<input id="agingSearch" placeholder="חפש לקוח לפי שם או מספר..." autocomplete="off" oninput="_agingFilterPicker()" ' +
     'style="width:100%;box-sizing:border-box;padding:11px 14px;border-radius:12px;border:1px solid #3d4b78;background:#0d1224;color:#fff;font-size:.92rem;outline:none">' +
     '<div id="agingPickList" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"><div style="color:#8792b3;text-align:center;padding:20px">טוען...</div></div></div>';
+  _agingListOk = false;
   _agingApi('getAgingList', {}).then(function (d) {
     window._agingList = (d && d.ok) ? d.list : [];
     window._agingListMeta = d && d.meta;
+    _agingListOk = !!(d && d.ok);
     _agingFilterPicker();
   }).catch(function () { window._agingList = []; _agingFilterPicker(); });
+  try { preloadCachedCustomers(); loadCloudCustomers(function () { if (_agingListOk) _agingFilterPicker(); }); } catch (e) {}
+}
+
+// לקוחות הקטלוג שאין להם תנועות פתוחות — מופיעים רק בחיפוש (31/12/26). "אין חוב" נכתב רק
+// כשהרשימה נטענה והסוכן של הלקוח נמצא בדוח; אחרת הדוח לא מכסה אותו ואסור לקבוע שאין חוב.
+var _agingListOk = false;
+function _agingNumKey(n) { return String(n || '').trim().replace(/^0+(?=\d)/, ''); }
+function _agingSameAgent(a, b) {
+  a = String(a || '').trim().toLowerCase(); b = String(b || '').trim().toLowerCase();
+  return !!a && !!b && (a === b || a.indexOf(b + ' ') === 0 || b.indexOf(a + ' ') === 0);
+}
+function _agingCustName(num) {
+  var k = _agingNumKey(num), u = getCustomersForAgent().filter(function (x) { return _agingNumKey(x.num || x.pass) === k; })[0];
+  return u ? String(u.name || '') : '';
+}
+function _agingClearMatches(q, agents, sel) {
+  if (!_agingListOk || q.length < 2) return [];
+  var seen = {};
+  (window._agingList || []).forEach(function (c) { seen[_agingNumKey(c.num)] = 1; });
+  return _custMatches(getCustomersForAgent(), q, 200).filter(function (u) {
+    var k = _agingNumKey(u.num || u.pass);
+    if (!/^\d+$/.test(k) || seen[k]) return false;
+    var ag = agents.filter(function (a) { return _agingSameAgent(a, u.agent); })[0];
+    if (sel && ag && ag !== sel) return false;   // לקוח של סוכן אחר בדוח — מוצג כשבוחרים את הסוכן שלו
+    seen[k] = 1; return true;
+  }).slice(0, 30).map(function (u) {
+    return {num: _agingNumKey(u.num || u.pass), name: u.name || u.user, agent: u.agent || '', known: agents.some(function (a) { return _agingSameAgent(a, u.agent); })};
+  });
+}
+function _agingClearHtml(list) {
+  if (!list.length) return '';
+  return '<div style="margin-top:12px;padding:8px 12px;border-radius:10px;background:#26304d;color:#c7d0ea;font-weight:900">לקוחות נוספים (' + list.length + ')</div>' +
+    '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">' + list.map(function (c) {
+      return '<button onclick="_agingLoad(\'' + _agingEsc(c.num) + '\')" style="display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:right;padding:9px 12px;border-radius:10px;background:#1b2340;border:1px solid #2c3658;color:#e8eefc;cursor:pointer">' +
+        '<span><b>' + _agingEsc(c.name) + '</b><br><span style="color:#8792b3;font-size:.74rem">' + _agingEsc(c.num) + (c.agent ? ' · ' + _agingEsc(c.agent) : '') + '</span></span>' +
+        '<b style="white-space:nowrap;font-size:.85rem;color:' + (c.known ? '#5fd38d">✓ אין חוב' : '#ffd27a">לא בדוח הגיול') + '</b></button>';
+    }).join('') + '</div>';
 }
 
 // דוח גיול מרוכז לסוכן: בראש — באדום — לקוחות בחריגת תשלום; אחריהם מי שחייב לשלם
@@ -27888,7 +27927,8 @@ function _agingFilterPicker() {
     if (isAdmin && String(c.agent || '').trim() !== _agingAgentSel) return false;
     return !q || String(c.name).toLowerCase().indexOf(q) >= 0 || String(c.num).indexOf(q) >= 0;
   });
-  if (!all.length) { box.innerHTML = agSel + '<div style="color:#8792b3;text-align:center;padding:20px">' + (q ? 'לא נמצא לקוח' : 'אין נתוני גיול') + '</div>'; return; }
+  var clearH = _agingClearHtml(_agingClearMatches(q, agents, isAdmin ? _agingAgentSel : ''));
+  if (!all.length) { box.innerHTML = agSel + (clearH || '<div style="color:#8792b3;text-align:center;padding:20px">' + (q ? 'לא נמצא לקוח' : 'אין נתוני גיול') + '</div>'); return; }
   var red = all.filter(function (c) { return c.overdue >= 1; }).sort(function (a, b) { return b.overdue - a.overdue; });
   var blue = all.filter(function (c) { return c.overdue < 1 && (c.dueMonth || 0) >= 1; }).sort(function (a, b) { return b.dueMonth - a.dueMonth; });
   var rest = all.filter(function (c) { return c.overdue < 1 && (c.dueMonth || 0) < 1; }).sort(function (a, b) { return Math.abs(b.balance) - Math.abs(a.balance); });
@@ -27918,7 +27958,7 @@ function _agingFilterPicker() {
       '<div style="flex:1;background:#16304a;border:1px solid #2f6fd6;border-radius:10px;padding:8px 10px"><div style="font-size:.72rem;color:#9fc3f0">לתשלום עד ' + eom + '</div><div dir="ltr" style="text-align:right;font-weight:900;color:#9fd0ff">' + _agingMoney(sum(all, 'dueMonth')) + '</div></div></div>' +
     sec('🔴 לקוחות בחריגת תשלום', '#fff', '#c62828', red, 'red', sum(red, 'overdue')) +
     sec('📅 לתשלום עד סוף החודש', '#fff', '#24508f', blue, 'blue', sum(blue, 'dueMonth')) +
-    sec('יתרות נוספות', '#c7d0ea', '#26304d', rest, 'rest', null) +
+    sec('יתרות נוספות', '#c7d0ea', '#26304d', rest, 'rest', null) + clearH +
     '<div style="font-size:.7rem;color:#6f7aa0;margin-top:10px">הסכומים כוללים מע״מ' + (window._agingListMeta && window._agingListMeta.importedAt ? ' · עדכון גיול: ' + _agingEsc(window._agingListMeta.importedAt) : '') + (window._agingListMeta && window._agingListMeta.mode === 'fifo' ? ' · חישוב משוער' : '') + '</div>';
 }
 
@@ -27936,7 +27976,7 @@ function _agingLoad(num, name) {
     _agingApplyPaid(rows, d.collections);
     var sel = {}, _netOver = _agingOverdueAmt(_agingLive(rows));
     if (_netOver >= 1) rows.forEach(function (r, i) { if (!r._paid && _agingOverdue(r)) sel[i] = true; });   // ברירת מחדל: מה שבאיחור — רק אם נשאר איחור אחרי קיזוז
-    _aging = {num: d.num, name: d.name || name || '', agent: d.agent, rows: rows, contact: d.contact || {}, cutoffDay: d.cutoffDay || 0, meta: d.meta || {}, sel: sel, note: '', mode: 'selected',
+    _aging = {num: d.num, name: d.name || name || _agingCustName(d.num), agent: d.agent, rows: rows, contact: d.contact || {}, cutoffDay: d.cutoffDay || 0, meta: d.meta || {}, sel: sel, note: '', mode: 'selected',
               collections: (d.collections || []).slice().sort(function (x, y) { return x.createdAt < y.createdAt ? 1 : -1; }),
               receipts: d.receipts || [], showRc: false, rcOpen: {}};
     _agingRender();
@@ -28030,7 +28070,7 @@ function _agingRender() {
       '<label style="display:flex;align-items:center;gap:8px;font-weight:800;cursor:pointer"><input type="checkbox" ' + (allSel ? 'checked' : '') + ' onchange="_agingSelAll(this.checked)" style="width:18px;height:18px">חשבוניות</label>' +
       '<span style="display:flex;gap:14px;align-items:center;font-size:.82rem"><a href="javascript:_agingSelAll(true)" style="color:#2f6fd6">הכל</a><a href="javascript:_agingSelAll(false)" style="color:#2f6fd6">נקה</a>' +
       '<b style="direction:ltr;color:#5a6378">' + _agingMoney(all) + '</b></span></div>';
-  if (!a.rows.length) h += '<div style="padding:24px;text-align:center;color:#6b7387">אין מסמכים פתוחים 🎉</div>';
+  if (!a.rows.length) h += '<div style="padding:24px;text-align:center;color:#6b7387">אין תנועות פתוחות בדוח הגיול</div>';
   a.rows.forEach(function (r, i) {
     var od = _agingOverdue(r);
     if (r._paid) {   // שולם בגבייה ממתינה — מוצג, לא ניתן לסימון, לחיצה פותחת את הגבייה
