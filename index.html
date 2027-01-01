@@ -28058,7 +28058,8 @@ function _agingRender() {
     });
     h += '<div style="padding:7px 12px;font-size:.7rem;color:#7f8bb0">ℹ️ השיוך לחשבוניות משוחזר מהתאמת סכומים בדוח</div></div>';
   }
-  h += '<div style="padding:0 16px 10px"><button type="button" onclick="_ledgerToggle()" aria-expanded="' + !!a.showLg + '" style="width:100%;text-align:right;padding:9px 12px;border-radius:10px;border:1px solid #8f6be0;background:' + (a.showLg ? '#4b2f8f' : '#241b45') + ';color:#e6dcff;font:inherit;font-weight:800;font-size:.86rem;cursor:pointer">📒 כרטסת PDF לפי תקופה ' + (a.showLg ? '▴' : '▾') + '</button></div>' + (a.showLg ? _ledgerPanel() : '');
+  var docBtn = function (fn, on, label) { return '<button type="button" onclick="' + fn + '()" aria-expanded="' + !!on + '" style="flex:1;min-width:0;padding:9px 8px;border-radius:10px;border:1px solid #8f6be0;background:' + (on ? '#4b2f8f' : '#241b45') + ';color:#e6dcff;font:inherit;font-weight:800;font-size:.84rem;cursor:pointer">' + label + ' ' + (on ? '▴' : '▾') + '</button>'; };
+  h += '<div style="display:flex;gap:6px;padding:0 16px 10px">' + docBtn('_ledgerToggle', a.showLg, '📒 כרטסת PDF') + docBtn('_openToggle', a.showOp, '📋 דוח פתוחים PDF') + '</div>' + (a.showLg ? _ledgerPanel() : '') + (a.showOp ? _openPanel() : '');
   h += '<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:0 16px 10px;font-size:.66rem;text-align:center">' + buckets.map(function (k) {
     var v = bsum[k] || 0, late = k !== 'Current';
     return '<div style="background:#182039;border-radius:7px;padding:5px 2px"><div style="color:#8792b3;direction:ltr">' + (k === 'Current' ? 'טרם' : k.replace(' + ', '+')) + '</div>' +
@@ -28345,7 +28346,7 @@ var LEDGER_MIN = '2024-01-01', LEDGER_Y26 = '2026-01-01';
 function _ledgerDate(iso) { var m = String(iso || '').match(/^\d\d(\d\d)-(\d\d)-(\d\d)/); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
 function _ledgerToggle() {
   var a = _aging; if (!a) return;
-  a.showLg = !a.showLg; _agingRender();
+  a.showLg = !a.showLg; if (a.showLg) a.showOp = false; _agingRender();
   if (!a.showLg || a.ledger) return;
   a.lgErr = '';
   _agingApi('getLedger', {cust: a.num}).then(function (d) {
@@ -28397,19 +28398,33 @@ function _ledgerCalc(d, from, to) {
   out.forEach(function (r) { if (r.credit) cre -= r.amt; else deb += r.amt; bal = r2(bal + r.amt); r.bal = bal; });
   return {num: num, name: d.name, from: from, to: to, opening: before, rows: out, debit: r2(deb), credit: r2(cre), closing: bal, asOf: d.asOf};
 }
+// שם למסמך ולא כתובת מייל (המייל נחתך בשוליים). מנהל שרשום במייל = מרקו, כמו ב-_agingPickAgent
+function _ledgerWho() {
+  var me = _agingAuth();
+  return [me.name, me.agent].filter(function (s) { return s && !/@/.test(s); })[0] || (me.role === 'admin' ? 'מרקו' : String(me.name || me.user || '').split('@')[0]);
+}
+function _ledgerTime() { var n = new Date(); return ('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2); }
+function _ledgerPage() {
+  var W = 595.28, H = 841.89, K = 3.5, cv = document.createElement('canvas'), x = cv.getContext('2d'), pdf = new window.jspdf.jsPDF({unit: 'pt', format: [W, H]}), n = 0;
+  cv.width = Math.round(W * K); cv.height = Math.round(H * K); x.scale(K, K);
+  return {
+    x: x, clear: function () { x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); },
+    T: function (rx, y, t, size, bold, ltr, max, center) {
+      size = size || 8.6; x.font = (bold ? 'bold ' : '') + size + 'px Arial, Arimo, sans-serif'; x.direction = ltr ? 'ltr' : 'rtl'; x.textAlign = center ? 'center' : 'right'; x.fillStyle = '#000';
+      if (max) x.fillText(String(t), rx, y + size * 0.92, max); else x.fillText(String(t), rx, y + size * 0.92);
+    },
+    add: function () { if (n) pdf.addPage([W, H]); pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, W, H, 'lg' + n, 'FAST'); n++; },
+    done: function () { return {blob: pdf.output('blob'), pages: n}; }
+  };
+}
 // ציור העמודים על canvas: x = הקצה הימני של הטקסט, y = ראש השורה, בנקודות, כמו במסמך המקורי
 function _ledgerPdf(c) {
-  var W = 595.28, H = 841.89, K = 3.5, cv = document.createElement('canvas'), x = cv.getContext('2d'), first = 53, rest = 58, pitch = 11.58;
-  cv.width = Math.round(W * K); cv.height = Math.round(H * K); x.scale(K, K);
+  var pg = _ledgerPage(), x = pg.x, T = pg.T, first = 53, rest = 58, pitch = 11.58, who = _ledgerWho();
   var chunks = [c.rows.slice(0, first)]; for (var i = first; i < c.rows.length; i += rest) chunks.push(c.rows.slice(i, i + rest));
   if (chunks[chunks.length - 1].length > (chunks.length === 1 ? first : rest) - 7) chunks.push([]);
-  var T = function (rx, y, t, size, bold, ltr, max) { size = size || 8.6; x.font = (bold ? 'bold ' : '') + size + 'px Arial, Arimo, sans-serif'; x.direction = ltr ? 'ltr' : 'rtl'; x.textAlign = 'right'; x.fillStyle = '#000'; if (max) x.fillText(String(t), rx, y + size * 0.92, max); else x.fillText(String(t), rx, y + size * 0.92); };
   var M = function (rx, y, v, b) { T(rx, y, '₪ ' + _agingMoney(v || 0), 8.6, b, true); }, B = function (y, h) { x.fillStyle = '#a6a6a6'; x.fillRect(2.5, y, 588.5, h); };
-  var now = new Date(), me = _agingAuth(), pdf = new window.jspdf.jsPDF({unit: 'pt', format: [W, H]});
-  // שם ולא כתובת מייל (המייל נחתך בשוליים). מנהל שרשום במייל = מרקו, כמו ב-_agingPickAgent
-  var who = [me.name, me.agent].filter(function (s) { return s && !/@/.test(s); })[0] || (me.role === 'admin' ? 'מרקו' : String(me.name || me.user || '').split('@')[0]);
   chunks.forEach(function (ch, p) {
-    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    pg.clear();
     T(110, 4, 'הופק מהקטלוג*', 10.5, 1);
     T(527, 1, c.to.slice(0, 4) + ' ביקונקט טכנולוגיות בע"מ', 13.4, 1); T(527, 20, 'בנין מרכז ביל"ו / ת.ד. 50, 70500 קרית עקרון', 9.6); T(483, 49, 'כרטסת', 17.2, 1);
     var y = 98.6;
@@ -28419,7 +28434,7 @@ function _ledgerPdf(c) {
         if (v.length > 2) { T(510.6, ty, 'מ:'); T(497, ty, v[1], 0, 0, true); T(453, ty, 'עד:'); T(438, ty, v[2], 0, 0, true); } else T(510.6, ty, v[1]);
       });
       [['תאריך ערך:', 'הכול'], ['תאריך מס:', 'הכול'], ['הצג:', 'כל התנועות']].forEach(function (v, k) { T(383.5, 87.1 + k * 11.6, v[0]); T(305, 87.1 + k * 11.6, v[1]); });
-      [['תאריך:', _ledgerDate(_agingToday())], ['שעה:', ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2)], ['משתמש:', who], ['מספר ע.מ.:', '514849371']].forEach(function (v, k) { T(124, 87.1 + k * 13.4, v[0]); T(66, 87.1 + k * 13.4, v[1], 0, 0, false, 62); });
+      [['תאריך:', _ledgerDate(_agingToday())], ['שעה:', _ledgerTime()], ['משתמש:', who], ['מספר ע.מ.:', '514849371']].forEach(function (v, k) { T(124, 87.1 + k * 13.4, v[0]); T(66, 87.1 + k * 13.4, v[1], 0, 0, false, 62); });
       y = 156;
     }
     T(588.4, y, 'לקוח', 10.5, 1); T(524, y, c.num, 10.5, 1); T(390, y, c.name, 10.5, 1);
@@ -28439,10 +28454,86 @@ function _ledgerPdf(c) {
       T(588.4, y + 52, 'סך הכול תנועות', 0, 1); M(209, y + 52, c.debit, 1); M(140, y + 52, c.credit, 1); M(70, y + 52, Math.round((c.debit - c.credit) * 100) / 100, 1); B(y + 64, 1.2);
     }
     B(824, 1.2); T(588.4, 828, 'עמוד   ' + (p + 1) + '   מתוך   ' + chunks.length); T(400, 828, '* הופק מהקטלוג, לפי נתוני דוח הגיול מ-' + _ledgerDate(c.asOf));
-    if (p) pdf.addPage([W, H]);
-    pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, W, H, 'lg' + p, 'FAST');
+    pg.add();
   });
-  return {blob: pdf.output('blob'), pages: chunks.length};
+  return pg.done();
+}
+// ── דוח פתוחים PDF, במבנה "יתרת הנהלת חשבונות" מ-SAP + עמודת תאריך ערך שחסרה שם (01/01/27) ──
+// המקור: השורות הפתוחות שבכרטיס הגיול. כולל מה שהסוכן גבה וטרם נקלט בהנה"ח, כי שם הוא עדיין פתוח.
+// מספר התנועה חסר בשורות הגיול, ולכן נלקח מהכרטסת לפי סוג + מסמך (רק כשיש התאמה אחת)
+function _openRows(rows, lg) {
+  var bal = 0, nos = {};
+  ((lg && lg.rows) || []).forEach(function (q) { var k = q.type + '|' + q.sourceNo; nos[k] = k in nos && nos[k] !== q.docNo ? '' : q.docNo; });
+  return rows.map(function (q) { return Object.assign({}, q, {docNo: q.docNo || nos[q.type + '|' + q.sourceNo] || ''}); }).sort(function (a, b) { var x = a.docDate || a.valueDate, y = b.docDate || b.valueDate; return x < y ? -1 : x > y ? 1 : (Number(a.docNo) || 0) - (Number(b.docNo) || 0); }).map(function (r) {
+    var d = r.docDate || r.valueDate, old = d < LEDGER_Y26, t = r.type, amt = Number(r.open) || 0;
+    bal = Math.round((bal + amt) * 100) / 100;
+    return {no: old ? '' : r.docNo, kind: old ? 'תי' : t === 'חשבונית' ? 'חש' : t === 'זיכוי' ? 'חז' : t === 'תקבול' ? 'קב' : 'תי', date: old ? LEDGER_Y26 : d, val: r.valueDate,
+      det: (t === 'חשבונית' ? 'חשבונית מס' : t === 'זיכוי' || t === 'תקבול' ? t : 'תנועת יומן') + ' ' + r.sourceNo, amt: amt, bal: bal};
+  });
+}
+function _openPdf(a) {
+  var pg = _ledgerPage(), x = pg.x, T = pg.T, rows = _openRows(a.rows, a.ledger || a.opLedger), per = 31, top = 163, hh = 25, ph = 19.25, chunks = [], asOf = String((a.meta || {}).importedAt || '').slice(0, 10);
+  for (var i = 0; i < rows.length; i += per) chunks.push(rows.slice(i, i + per));
+  var X = [590, 545, 517, 467, 415, 375, 265, 197, 129, 71, 20];
+  var HD = [["מס' תנועה"], ['סוג'], ['תאריך', 'אסמכתא'], ['תאריך ערך', '(לתשלום)'], ["חש' נגדי"], ['פרטים'], ["יתרה לתשלום חו'", "(זכ') מקומי"], ['יתרה לתשלום', '(מקומי)'], ['יתרה לתשלום', 'ח(ז) במט"ח'], ['יתרה לתשלום', '(מט"ח)']];
+  var L = function (x0, y0, w, h) { x.fillStyle = '#000'; x.fillRect(x0, y0, w, h); }, M = function (v) { return '₪ ' + _agingMoney(v || 0); };
+  chunks.forEach(function (ch, p) {
+    pg.clear();
+    T(110, 4, 'הופק מהקטלוג*', 10.5, 1);
+    T(297, 5, 'ביקונקט טכנולוגיות בע"מ  BConnect', 19.2, 1, false, 0, true); var tw = x.measureText('ביקונקט טכנולוגיות בע"מ  BConnect').width; L(297 - tw / 2, 26, tw, 1.3);
+    [['תאריך', _ledgerDate(_agingToday())], ['שעה', _ledgerTime()], ['נתונים עד', _ledgerDate(asOf)]].forEach(function (v, k) { T(147, 30 + k * 17, v[0], 9.6); T(58, 30 + k * 17, v[1], 9.6, 0, true); });
+    [['קוד חשבון', a.num], ['שם חשבון', a.name], ['מטבע חשבון', 'שקל חדש'], ['יתרה קודמת', 'סכום (מקומי):']].forEach(function (v, k) { T(566.5, 39 + k * 19.4, v[0], 11.5, 1); T(486, 40 + k * 19.4, v[1], 9.6); });
+    T(405, 98.2, '₪ 0.00', 9.6, 0, true); T(360, 98.2, 'מט"ח:', 9.6);
+    T(297, 136, 'יתרת הנהלת חשבונות', 15.3, 1, false, 0, true);
+    if (_agingIsEstimated(a)) T(590, 152, 'חישוב משוער: ייתכן הבדל ברשימת המסמכים', 8.6, 1);
+    HD.forEach(function (h, k) { h.forEach(function (s, j) { T(X[k] - 3, top + (h.length === 1 ? 7 : 1.5 + j * 11), s, 9.2, 1, false, X[k] - X[k + 1] - 5); }); });
+    var y = top + hh, end = y + ch.length * ph;
+    L(20, top, 571, 1); L(20, y, 571, 1);
+    ch.forEach(function (r) {
+      var c = [[r.no, 1], [r.kind], [_ledgerDate(r.date), 1], [_ledgerDate(r.val), 1], [''], [r.det], [M(r.amt), 1], [M(r.bal), 1], [''], ['0.00', 1]];
+      c.forEach(function (v, k) { if (v[0]) T(X[k] - 3, y + 4.5, v[0], 9.6, 0, !!v[1], X[k] - X[k + 1] - 5); });
+      y += ph; L(20, y, 571, 1);
+    });
+    X.forEach(function (v) { L(v, top, 1, end - top + 1); });
+    L(20, 795, 551, 1.2); T(567, 799, 'עמוד ' + (p + 1) + (chunks.length > 1 ? ' מתוך ' + chunks.length : ''), 9); T(400, 799, '* הופק מהקטלוג, לפי נתוני דוח הגיול מ-' + _ledgerDate(asOf), 9);
+    pg.add();
+  });
+  var res = pg.done(); res.n = rows.length; res.closing = rows.length ? rows[rows.length - 1].bal : 0; return res;
+}
+function _openToggle() { var a = _aging; if (!a) return; a.showOp = !a.showOp; a.opRes = null; a.opBusy = false; if (a.showOp) a.showLg = false; _agingRender(); }
+function _openMake() {
+  var a = _aging; if (!a) return;
+  if (!window.jspdf || !window.jspdf.jsPDF) { alert('טוען ספריית PDF... נסה שוב בעוד שנייה'); return; }
+  var make = function () {
+    if (_aging !== a || !a.showOp) return;
+    try { a.opRes = _openPdf(a); } catch (e) { alert('שגיאה ביצירת הדוח: ' + e.message); }
+    a.opBusy = false; _agingRender();
+  };
+  if (a.ledger) return make();
+  a.opBusy = true; _agingRender();
+  _agingApi('getLedger', {cust: a.num}).then(function (d) { if (d && d.ok && (d.rows || []).length) a.opLedger = d; }).catch(function () {}).then(make);   // בלי הכרטסת הדוח יוצא, רק בלי מספרי תנועה
+}
+function _openPanel() {
+  var a = _aging, r = a.opRes, bt = 'flex:1;padding:11px 6px;border-radius:10px;border:none;font:inherit;font-weight:800;color:#fff;cursor:pointer;background:';
+  var paid = a.rows.filter(function (q) { return q._paid; }).length;
+  var h = '<div style="margin:0 10px 10px;background:#f7f8fb;border-radius:12px;color:#1d2433;padding:12px"><div style="font-weight:800;margin-bottom:6px">📋 דוח פתוחים</div>';
+  if (!a.rows.length) return h + '<div style="font-size:.84rem;color:#4a546c">אין ללקוח תנועות פתוחות בדוח הגיול</div></div>';
+  h += '<div style="font-size:.78rem;color:#4a546c;margin-bottom:9px">כל המסמכים הפתוחים, עם תאריך הערך לתשלום. נתונים עד ' + _agingDate(String((a.meta || {}).importedAt || '').slice(0, 10)) + '.' +
+    (paid ? '<br>⚠️ כולל ' + paid + ' מסמכים שסומנו כנגבו ועוד לא נקלטו בהנה״ח.' : '') + (_agingIsEstimated(a) ? '<br>⚠️ חישוב משוער: כדאי להשוות לפני שליחה ללקוח.' : '') + '</div>';
+  if (!r) h += '<div style="display:flex"><button type="button" id="openGo" onclick="_openMake()" ' + (a.opBusy ? 'disabled ' : '') + 'style="' + bt + '#6a41c4">' + (a.opBusy ? 'מכין את הדוח...' : '📋 הפקת דוח פתוחים PDF') + '</button></div>';
+  else h += '<div style="font-size:.84rem;margin-bottom:8px">✅ הדוח מוכן: <b>' + r.n + '</b> מסמכים, ' + r.pages + ' עמ׳ · יתרה <b><bdi>' + _agingMoney(r.closing) + ' ₪</bdi></b></div>' +
+    '<div style="display:flex;gap:8px"><button type="button" onclick="_openOut(false)" style="' + bt + '#2f6fd6">⬇️ הורדה</button><button type="button" onclick="_openOut(true)" style="' + bt + '#6a41c4">📤 שיתוף</button></div>';
+  return h + '</div>';
+}
+function _openOut(share) {
+  var a = _aging, d = _agingToday(); if (!a || !a.opRes) return;
+  _ledgerSend(a.opRes.blob, 'דוח פתוחים - ' + String(a.name).replace(/[\\/:*?"<>|]/g, '') + ' ' + a.num + ' - ' + _ledgerDate(d).replace(/\//g, '.') + '.pdf', 'Open', a.num, d, share);
+}
+function _ledgerSend(blob, fname, kind, num, iso, share) {
+  var file = null;
+  if (share) { try { file = new File([blob], _agingShareName(fname, kind, num, iso), {type: 'application/pdf'}); } catch (e) {} }
+  if (file && navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: fname}).catch(function (e) { if (!e || e.name !== 'AbortError') _agingSaveBlob(blob, fname); });
+  else _agingSaveBlob(blob, fname);
 }
 function _ledgerMake() {
   var a = _aging; if (!a || !a.ledger) return;
@@ -28460,10 +28551,8 @@ function _ledgerMake() {
 }
 function _ledgerOut(share) {
   var a = _aging, g = a && a.lg, r = g && g.res; if (!r) return;
-  var dd = function (s) { return _ledgerDate(s).replace(/\//g, '.'); }, fname = 'כרטסת - ' + String(a.name).replace(/[\\/:*?"<>|]/g, '') + ' ' + a.num + ' - ' + dd(g.from) + '-' + dd(g.to) + '.pdf', file = null;
-  if (share) { try { file = new File([r.blob], _agingShareName(fname, 'Ledger', a.num, g.to), {type: 'application/pdf'}); } catch (e) {} }
-  if (file && navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: fname}).catch(function (e) { if (!e || e.name !== 'AbortError') _agingSaveBlob(r.blob, fname); });
-  else _agingSaveBlob(r.blob, fname);
+  var dd = function (s) { return _ledgerDate(s).replace(/\//g, '.'); }, fname = 'כרטסת - ' + String(a.name).replace(/[\\/:*?"<>|]/g, '') + ' ' + a.num + ' - ' + dd(g.from) + '-' + dd(g.to) + '.pdf';
+  _ledgerSend(r.blob, fname, 'Ledger', a.num, g.to, share);
 }
 
 // ── גבייה בפועל (26/10/26) ──────────────────────────────────────────
