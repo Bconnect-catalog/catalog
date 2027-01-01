@@ -28403,9 +28403,11 @@ function _ledgerPdf(c) {
   cv.width = Math.round(W * K); cv.height = Math.round(H * K); x.scale(K, K);
   var chunks = [c.rows.slice(0, first)]; for (var i = first; i < c.rows.length; i += rest) chunks.push(c.rows.slice(i, i + rest));
   if (chunks[chunks.length - 1].length > (chunks.length === 1 ? first : rest) - 7) chunks.push([]);
-  var T = function (rx, y, t, size, bold, ltr) { size = size || 8.6; x.font = (bold ? 'bold ' : '') + size + 'px Arial, Arimo, sans-serif'; x.direction = ltr ? 'ltr' : 'rtl'; x.textAlign = 'right'; x.fillStyle = '#000'; x.fillText(String(t), rx, y + size * 0.92); };
+  var T = function (rx, y, t, size, bold, ltr, max) { size = size || 8.6; x.font = (bold ? 'bold ' : '') + size + 'px Arial, Arimo, sans-serif'; x.direction = ltr ? 'ltr' : 'rtl'; x.textAlign = 'right'; x.fillStyle = '#000'; if (max) x.fillText(String(t), rx, y + size * 0.92, max); else x.fillText(String(t), rx, y + size * 0.92); };
   var M = function (rx, y, v, b) { T(rx, y, '₪ ' + _agingMoney(v || 0), 8.6, b, true); }, B = function (y, h) { x.fillStyle = '#a6a6a6'; x.fillRect(2.5, y, 588.5, h); };
   var now = new Date(), me = _agingAuth(), pdf = new window.jspdf.jsPDF({unit: 'pt', format: [W, H]});
+  // שם ולא כתובת מייל (המייל נחתך בשוליים). מנהל שרשום במייל = מרקו, כמו ב-_agingPickAgent
+  var who = [me.name, me.agent].filter(function (s) { return s && !/@/.test(s); })[0] || (me.role === 'admin' ? 'מרקו' : String(me.name || me.user || '').split('@')[0]);
   chunks.forEach(function (ch, p) {
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
     T(110, 4, 'הופק מהקטלוג*', 10.5, 1);
@@ -28417,16 +28419,16 @@ function _ledgerPdf(c) {
         if (v.length > 2) { T(510.6, ty, 'מ:'); T(497, ty, v[1], 0, 0, true); T(453, ty, 'עד:'); T(438, ty, v[2], 0, 0, true); } else T(510.6, ty, v[1]);
       });
       [['תאריך ערך:', 'הכול'], ['תאריך מס:', 'הכול'], ['הצג:', 'כל התנועות']].forEach(function (v, k) { T(383.5, 87.1 + k * 11.6, v[0]); T(305, 87.1 + k * 11.6, v[1]); });
-      [['תאריך:', _ledgerDate(_agingToday())], ['שעה:', ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2)], ['משתמש:', me.name || me.user || ''], ['מספר ע.מ.:', '514849371']].forEach(function (v, k) { T(124, 87.1 + k * 13.4, v[0]); T(66, 87.1 + k * 13.4, v[1]); });
+      [['תאריך:', _ledgerDate(_agingToday())], ['שעה:', ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2)], ['משתמש:', who], ['מספר ע.מ.:', '514849371']].forEach(function (v, k) { T(124, 87.1 + k * 13.4, v[0]); T(66, 87.1 + k * 13.4, v[1], 0, 0, false, 62); });
       y = 156;
     }
     T(588.4, y, 'לקוח', 10.5, 1); T(524, y, c.num, 10.5, 1); T(390, y, c.name, 10.5, 1);
     T(588.4, y + 13, 'יתרת פתיחה תקופתית:'); M(184, y + 13, c.opening); B(y + 26, 23);
-    [[588, 'תאריך'], [544, 'תאריך ערך'], [500, 'סוג'], [470, 'תנועה'], [435, 'אסמכתא'], [400, 'פרטים'], [298, 'ח-ן נגדי'], [209, 'חובה'], [140, 'זכות'], [70, 'יתרה (מקומי)']].forEach(function (v) { T(v[0], y + 27, v[1], 0, 1); });
+    [[588, 'תאריך'], [544, 'תאריך ערך', 40], [500, 'סוג'], [470, 'תנועה'], [435, 'אסמכתא', 31], [400, 'פרטים'], [298, 'ח-ן נגדי'], [209, 'חובה'], [140, 'זכות'], [70, 'יתרה (מקומי)']].forEach(function (v) { T(v[0], y + 27, v[1], 0, 1, false, v[2]); });
     T(588, y + 38, 'אסמכתא', 0, 1); T(435, y + 38, '1', 0, 1);
     y += 50.3;
     ch.forEach(function (r) {
-      T(588.2, y, _ledgerDate(r.date), 0, 0, true); T(544.2, y, _ledgerDate(r.val), 0, 0, true); T(500.2, y, r.kind); T(470.4, y, r.no, 0, 0, true); T(435, y, r.ref, 0, 0, true); T(400.7, y, r.det);
+      T(588.2, y, _ledgerDate(r.date), 0, 0, true); T(544.2, y, _ledgerDate(r.val), 0, 0, true); T(500.2, y, r.kind); T(470.4, y, r.no, 0, 0, true); T(435, y, r.ref, 0, 0, true, 32); T(400.7, y, r.det);
       if (r.credit) M(140, y, -r.amt); else M(209, y, r.amt);
       M(70, y, r.bal); y += pitch;
     });
